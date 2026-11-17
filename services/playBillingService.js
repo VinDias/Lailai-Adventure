@@ -91,6 +91,11 @@ function normalizar(dados) {
     confirmada: d.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
     ultimoPedido: d.latestOrderId || null,
     tokenAnterior: d.linkedPurchaseToken || null,
+    // Reassinatura feita na Play Store DEPOIS de vencer: token novo, sem
+    // `linkedPurchaseToken`, e o Google aponta o token vencido aqui (só
+    // enquanto a compra nova não foi confirmada). É a única ligação entre a
+    // compra nova e a conta, e sem ela a compra é estornada em 3 dias.
+    tokenExpirado: (d.outOfAppPurchaseContext && d.outOfAppPurchaseContext.expiredPurchaseToken) || null,
     ativa: ESTADOS_COM_ACESSO.has(estado) && noPrazo,
   };
 }
