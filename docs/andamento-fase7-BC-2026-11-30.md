@@ -56,21 +56,43 @@ Worktrees: `Lailai-Adventure/.claude/worktrees/fase7-b` e `.../fase7-c`.
 - **Aviso de 15 dias depende do e-mail (SMTP) da VPS.** Se o envio falhar para todos, a varredura tenta de novo na próxima rodada; se falhar só para alguns, não repete (quem falhou não recebe).
 - **Mescla:** B antes de C. O arquivo `components/Admin/AdminDashboard.tsx` é grande e foi tocado nas duas frentes (blocos diferentes).
 
-## O que testar no navegador (nenhuma destas conferências foi feita, só o que os testes automáticos cobrem)
+## Respostas do cliente (30/11, depois deste trabalho ter sido feito)
 
-Com o site rodando local e o Stripe em modo teste (cartão 4242 4242 4242 4242, chave de teste só no `.env` local):
+O Vin respondeu as perguntas. NADA disto foi iniciado (a proposta de B3 e estorno está no projeto novo 802095, R$ 1.600, 20 dias úteis, ainda não aceita):
 
-1. **Legenda (admin):** Gerenciar Conteúdo, obra de V-Show ou Anicom, episódio com vídeo, botão de idiomas. Enviar um `.srt` em PT e um `.vtt` em EN. Trocar um deles e conferir que o antigo some do Bunny. Tentar um `.png` renomeado para `.srt` (deve recusar).
-2. **Legenda (leitor):** abrir o episódio com a interface em PT (a legenda PT já vem ligada), trocar para English, Sem legenda. Mudar a interface para Español e reabrir (sem legenda em ES: começa sem). Ver a legenda desenhada sobre o vídeo, no celular também.
-3. **Legenda (autor):** Meu Estúdio, capítulo em rascunho: enviar legenda. Capítulo no ar ou enviado para aprovação: deve recusar com a mensagem.
-4. **Capa por idioma:** enviar uma capa EN da obra e do episódio; trocar a interface para English e ver a capa nova nas abas e no detalhe; voltar para PT e ver a original. Remover a capa EN e conferir que volta a original.
-5. **Tela cheia no celular (TWA ou Chrome):** tocar para assistir um vídeo (com e sem anúncio): entra em tela cheia, hora e bateria somem. Negar/recusar: um toque no vídeo tenta de novo. Botão voltar: fecha o player de uma vez. Trocar de app e voltar: não fecha. No computador: nada muda e o botão de tela cheia do player continua.
-6. **Bilhete, painel:** editar uma obra de teste: marcar fechada, preço 6,50, salvar. Tentar preço sem marcar fechada (mensagem). Marcar Original e tentar uma data de saída (mensagem). Voltar a Original e conferir o selo nas listas e no detalhe das 3 abas.
-7. **Bilhete, compra:** com uma conta sem assinatura, abrir capítulo pago da obra de teste: aparece "Comprar o bilhete desta obra · R$6,50" ao lado de "Quero assinar". Comprar com o cartão de teste; voltar ao site (cartão "Bilhete confirmado"); o capítulo abre. Outra conta continua sem acesso.
-8. **Bilhete, catálogo:** despublicar a obra (a conta do comprador perde o acesso), republicar (volta).
-9. **Aviso de 15 dias:** na obra de teste, data de saída em 10 dias, rodar `node -e "require('./services/bilheteService').avisarSaidasProximas().then(console.log)"` com o SMTP de teste (ou o Mailpit) e conferir o e-mail do comprador e que a segunda rodada não repete.
-10. **Repasse:** Royalties, período atual: bloco "Bilhete de Cinema" com 80% ao autor, e o CSV com o bloco novo.
-11. **Conta:** exportar os dados (traz os bilhetes) e excluir a conta de teste (o bilhete continua no relatório, sem nome).
+- **AdSense:** ainda NÃO aprovado, fica para depois; deixar o espaço pronto para receber o ID do bloco por configuração. Ordem: anúncio do Google primeiro e a promoção da Lorflux depois. Receita do AdSense entra no repasse: 60% autor / 40% Lorflux (quadrinhos, novelas verticais e animações).
+- **Estorno do Bilhete:** AUTOMÁTICO pelo webhook do Stripe (`charge.refunded` liga o `revogarBilhete` já pronto; margem de 1 dia útil). Lembrete do que isso exige (seção acima): habilitar o evento no painel do Stripe, achar o bilhete pelo `payment_intent` (o `metadata` já vai no pagamento) e ajustar `tests/backend/webhookEventosStripe.test.js`.
+- C5 (texto dos Termos) segue com o cliente.
+
+## Conferências no navegador (30/11/2026, `scripts/e2eFase7BC.cjs`)
+
+Ambiente 100% local: MongoDB em memória, servidor da Lorflux em NODE_ENV=test, Bunny falso (CDN local sem CORS), Stripe FALSO (sessão simulada; webhook assinado de verdade com segredo de teste), e-mail capturado, Chromium do Playwright com o BUILD de produção (`E2E_DIST=<pasta do vite build>`; no Vite em modo dev o `React.StrictMode` monta o efeito duas vezes e a tela cheia, que depende de um toque, falha só lá). Celular = emulação Pixel 7 (toque, 412x839, escala 2,6). Prints em `docs/e2e-fase7-BC-2026-11-30/` (fora do git). Rodar: `VITE_API_URL=http://localhost:3456/api npx vite build --outDir /tmp/dist && E2E_DIST=/tmp/dist node scripts/e2eFase7BC.cjs <saída>`.
+
+| # | Conferência | Resultado |
+|---|---|---|
+| 1 | Legenda, admin | PASSOU. .srt (com BOM e CRLF) e .vtt enviados pela tela; viram WebVTT limpo; troca apaga o arquivo antigo do Bunny; .png renomeado para .srt recusado ("não é uma legenda de texto") sem tocar na legenda anterior. |
+| 2 | Legenda, leitor (desktop e celular) | PASSOU, depois do DEFEITO 1. PT já vem ligada com a interface em PT; troca para English, 中文 e Sem legenda; interface em English liga EN; em Español (sem legenda ES) começa sem; texto da legenda ativo no tempo certo; legenda de episódio pago sem login: 403. |
+| 3 | Legenda, autor | PASSOU. Rascunho: envia pelo Meu Estúdio. No ar ou em análise: o botão nem aparece e o servidor recusa com 403 "peça ao moderador"; se o capítulo for enviado com a janela aberta, a mensagem aparece na janela. |
+| 4 | Capa por idioma | PASSOU. EN da obra e do episódio aparecem na lista (V-SHOW) e no detalhe com a interface em English; em PT vale a original; remover devolve a original e apaga do Bunny. |
+| 5 | Tela cheia | PASSOU (celular emulado). Entra ao abrir (sem e com anúncio, e segue depois do anúncio); recusa do navegador não quebra e o 1º toque tenta de novo; trocar de app e voltar não fecha; "voltar" (saída da tela cheia com a página visível) fecha o player de uma vez; fechar pelo X sai da tela cheia. Computador: não entra sozinho e o botão do player continua. |
+| 6 | Bilhete, painel | PASSOU. Preço sem "fechada": recusado com mensagem; fechada + 6,50 salva e volta como 6,50; Original: o campo de data some, o servidor recusa Original + data; selo "Lorflux Original" na lista e no detalhe das 3 abas. |
+| 7 | Bilhete, compra | PASSOU. Convite "Comprar o bilhete desta obra · R$6,50" ao lado de "Quero assinar"; sessão payment/BRL/650 com o usuário do token; criar a sessão não grava; webhook com assinatura errada 400, sessão não paga nada, assinado grava, reenvio não duplica (520 autor + 130 plataforma); cartão "Bilhete confirmado"; capítulo abre para o comprador, outra conta segue com o convite; assinante recebe 409. |
+| 8 | Catálogo | PASSOU. Despublicar corta o acesso (API 404 e nenhum vídeo na tela); republicar devolve, sem mexer no bilhete. |
+| 9 | Aviso de 15 dias | PASSOU. 1 e-mail ao comprador com título e data; 2ª rodada não repete; 40 dias não avisa; Original nunca; data nova reabre o aviso; `GET /api/bilhete/me` traz `avisoDeSaida`. |
+| 10 | Repasse | PASSOU. Bloco "Bilhete de Cinema" com autor R$ 5,20 e plataforma R$ 1,30 por canal; CSV traz `Canal E2E;1;5.20;1.30`. |
+| 11 | Conta | PASSOU. A exportação traz o bilhete; excluir a conta anonimiza (`userId` nulo), o repasse continua no relatório e o bilhete anônimo não libera ninguém. |
+
+**DEFEITO 1 (achado no passo 2, consertado no B): legenda cortada e enorme.** O `<video>` ocupa a tela inteira e o Chromium desenhava a legenda na borda de baixo, em letra proporcional à tela (enorme no celular), cortada pela borda e atrás da barra de controles. Conserto: classe `player-video` no `<video>` com folga embaixo (`6.5rem` + área segura) e `::cue` com letra fixa de 18 px (`src/index.css`). Teste: `tests/frontend/legendaNoPlayerCss.test.ts` (o jsdom não desenha legenda; o teste guarda a causa: classe no vídeo, folga e tamanho de letra; falha na versão sem o conserto, provado numa cópia). Com os controles visíveis a legenda ainda fica sobre o degradê do título; com o vídeo tocando os controles somem em 3 s e ela fica limpa.
+
+Observações (sem alteração): (a) o `FormField` do painel do admin não liga o `<label>` ao campo (acessibilidade, já era assim); (b) em modo dev (Vite) o `StrictMode` atrapalha a tela cheia, só lá.
+
+## Só se confere no aparelho real
+
+- Tela cheia na TWA instalada: se a barra de status e a de navegação somem de fato, o aviso do Chrome ao entrar e o botão "voltar" do Android em um toque só (o E2E simula a saída da tela cheia; o `pointer: coarse` do Pixel 7 emulado é verdadeiro).
+- Legenda no aparelho: tamanho e posição em telas e fontes reais (a 18 px e a folga de 6,5 rem foram vistas só em 412x839 e 1280x800), legenda em 中文 com a fonte do aparelho, e iPhone (sem tela cheia de página, a legenda nativa do Safari é outra).
+- Compra real no Stripe em modo teste (cartão 4242) com o webhook do endpoint de verdade: aqui o Stripe e o webhook foram simulados; o evento é o `checkout.session.completed`, já habilitado.
+- E-mail do aviso de 15 dias pelo SMTP real da VPS (caixa de entrada, spam).
+- CDN real do Bunny: o E2E usou um CDN local; a regra https do host (`caminhoDaUrl`) foi ajustada só no teste local.
 
 ## Números da suíte (`npm run test:all`, suíte inteira, `npm ci --legacy-peer-deps`)
 
