@@ -72,6 +72,12 @@ Com o site rodando local e o Stripe em modo teste (cartão 4242 4242 4242 4242, 
 10. **Repasse:** Royalties, período atual: bloco "Bilhete de Cinema" com 80% ao autor, e o CSV com o bloco novo.
 11. **Conta:** exportar os dados (traz os bilhetes) e excluir a conta de teste (o bilhete continua no relatório, sem nome).
 
-## Números da suíte
+## Números da suíte (`npm run test:all`, suíte inteira, `npm ci --legacy-peer-deps`)
 
-Preenchidos no relato final da sessão (`npm run test:all` em cada branch): ver o fim deste arquivo se atualizado depois.
+| Ponto | Frontend | Backend |
+|---|---|---|
+| main em ddcc0e6 (ponto de partida, ESTADO.md) | 823 | 1490 |
+| `feat/fase7-b-video` (1a02399) | 77 arquivos, 849 testes | 57 arquivos, 1512 testes (1 todo) |
+| `feat/fase7-c-bilhete` (fim) | 78 arquivos, 860 testes | 58 arquivos, 1547 testes (1 todo) |
+
+Todos passando nos dois branches. Testes novos: B `tests/backend/midiaPorIdioma.test.js`, `tests/frontend/legendasNoPlayer.test.tsx`, `tests/frontend/midiaPorIdioma.test.tsx`; C `tests/backend/bilheteCinema.test.js`, `tests/frontend/bilheteCinema.test.tsx`. Prova de que o teste da entrega pega a falha: com a linha do bilhete em `utils/autorizacaoConteudo.js` desligada, 4 testes de C falham (feito no próprio worktree, restaurado em seguida). Na primeira rodada completa de C o texto novo do painel de royalties colidiu com um teste antigo do Super Reader (`royaltiesPanel.superReader.test.tsx`); o texto foi reescrito, o teste antigo não foi mexido.
