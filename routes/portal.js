@@ -199,7 +199,7 @@ router.get('/resumo', requireCanalDoUsuario, async (req, res) => {
 router.get('/series', requireCanalDoUsuario, async (req, res) => {
   try {
     const series = await Series.find({ channelId: { $in: req.portalChannelIds } })
-      .select('title description cover_image content_type isPublished submittedAt content_rating_sugerida tags channelId createdAt')
+      .select('title description cover_image coverByLang content_type isPublished submittedAt content_rating_sugerida tags channelId createdAt')
       .sort({ createdAt: -1 })
       .lean();
     res.json({ series });

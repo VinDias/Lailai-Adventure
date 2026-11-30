@@ -286,3 +286,13 @@ Montado em `/api/admin/royalties` (tudo `verifyToken` + `requireAdmin`).
 - **Item submetido de canal desativado continua aprovável**: a fila (`adminPortal.js:181`) não filtra por `isActive`, então o Master pode publicar a obra de um ilustrador já revogado. É defensável (a decisão é do Master), mas é comportamento não especificado
 - **`cover_image` e `panels[].image_url` aceitam qualquer string**: os formulários do portal são upload-only (nenhum campo de URL), mas um request forjado pelo próprio dono grava URL externa. Não é XSS (as duas viram `src` de `<img>`); o risco real é hotlink/pixel de rastreamento em conteúdo publicado. Validar host contra o CDN do Bunny é candidato natural do Bloco 2/5.1
 - **`PUT /api/content/episodes/:id` aceita `episode_number` já usado por outro episódio da mesma série** (registrada no fix round da Fase 5 Bloco 2 Task 8, ao lado da validação nova de duplicidade): a checagem de `episode_number` duplicado só existe nos DOIS POSTs de criação (`POST /api/content/episodes` e `POST /api/portal/series/:id/episodios`, ver acima) — `PUT /api/content/episodes/:id` (`content.js:531`, `EPISODE_FIELDS` inclui `episode_number`) faz `findByIdAndUpdate` sem nenhuma checagem de colisão. Triagem para bloco futuro
+
+---
+
+## `midiaPorIdioma.js` (Fase 7, frente B, itens 1 e 2)
+
+Montada em `/api/midia-idioma` (`server.js`). Legenda e capa por idioma (`pt|en|es|zh`); regras em `services/midiaPorIdiomaService.js`.
+
+- `PUT|DELETE /episodios/:id/legendas/:idioma` (multipart `arquivo`, `.srt` ou `.vtt`; o servidor grava WebVTT), `PUT|DELETE /episodios/:id/capa/:idioma` e `PUT|DELETE /obras/:id/capa/:idioma` (JPEG/PNG até 5 MB). Admin mexe em qualquer um; o dono do canal só em rascunho NÃO enviado (403 no ar ou em análise; 404 para quem não é dono).
+- `GET /episodios/:id/legendas/:idioma`: o texto WebVTT para o player, com a MESMA porta de acesso do vídeo (`autorizarConteudo`; pago sem direito = 403 com o código do convite). Existe porque o `<track>` não manda o token e o CDN do Bunny pode não mandar CORS; o player lê aqui e entrega ao `<track>` como Blob.
+- `Episode.subtitles`, `Episode.thumbnailByLang` e `Series.coverByLang` só são gravados por este serviço (os `PUT` genéricos ignoram: não estão em `SERIES_FIELDS`/`EPISODE_FIELDS`). `thumbnailByLang` entra na vitrine do episódio bloqueado (`CAMPOS_DE_VITRINE`); `subtitles` NÃO.

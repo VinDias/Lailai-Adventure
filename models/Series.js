@@ -52,6 +52,14 @@ const SeriesSchema = new mongoose.Schema({
   genre: { type: String, required: function () { return this.isPublished === true; } },
   description: { type: String },
   cover_image: { type: String },
+  // Fase 7, frente B, item 2: capa da obra por idioma. Sem a do idioma do
+  // leitor, vale `cover_image` (a original).
+  coverByLang: {
+    pt: { type: String, default: '' },
+    en: { type: String, default: '' },
+    es: { type: String, default: '' },
+    zh: { type: String, default: '' }
+  },
   isPremium: { type: Boolean, default: false },
   content_type: { type: String, enum: ['hqcine', 'vcine', 'hiqua'], required: true },
   order_index: { type: Number, default: 0 },

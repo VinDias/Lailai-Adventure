@@ -95,6 +95,8 @@ export interface AgendaItem {
 // comentário de `request()` abaixo.
 const SESSION_401_MESSAGES = ['Token inválido.', 'Acesso negado. Token não fornecido.'];
 
+export type TipoMidiaIdioma = 'legenda' | 'capaEpisodio' | 'capaObra';
+
 class ApiService {
   private static instance: ApiService;
   private accessToken: string | null = null;
@@ -842,6 +844,42 @@ class ApiService {
       method: 'PATCH',
       body: JSON.stringify({ webtoonLanguageLabels })
     });
+  }
+
+  // ─── Legendas e capas por idioma (Fase 7, frente B) ─────────────────────────
+
+  private caminhoMidiaIdioma(tipo: TipoMidiaIdioma, id: string, idioma: string) {
+    const base = `${API_URL}/midia-idioma`;
+    if (tipo === 'legenda') return `${base}/episodios/${id}/legendas/${idioma}`;
+    if (tipo === 'capaEpisodio') return `${base}/episodios/${id}/capa/${idioma}`;
+    return `${base}/obras/${id}/capa/${idioma}`;
+  }
+
+  /** Texto WebVTT da legenda, lido com o login (a mesma porta do vídeo). */
+  async getLegendaTexto(episodeId: string, idioma: string): Promise<string> {
+    const response = await this.fetchAutenticado(this.caminhoMidiaIdioma('legenda', episodeId, idioma));
+    if (!response.ok) throw new Error(`Legenda indisponível (${response.status})`);
+    return response.text();
+  }
+
+  async enviarMidiaIdioma(tipo: TipoMidiaIdioma, id: string, idioma: string, file: File): Promise<any> {
+    const form = new FormData();
+    form.append('arquivo', file);
+    const response = await this.fetchAutenticado(this.caminhoMidiaIdioma(tipo, id, idioma), { method: 'PUT', body: form });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error || `Erro ${response.status}`);
+    }
+    return response.json();
+  }
+
+  async removerMidiaIdioma(tipo: TipoMidiaIdioma, id: string, idioma: string): Promise<any> {
+    const response = await this.fetchAutenticado(this.caminhoMidiaIdioma(tipo, id, idioma), { method: 'DELETE' });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error || `Erro ${response.status}`);
+    }
+    return response.json();
   }
 
   async searchContent(q: string) {

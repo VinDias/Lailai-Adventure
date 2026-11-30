@@ -76,3 +76,9 @@ AdminDashboard (modal de canais de áudio)
     → PATCH /api/admin/management/episodes/:id/audio → Episode.audioTrack1Url / audioTrack2Url no MongoDB
     → VerticalPlayer carrega os canais via <audio> tags (audioTrack1Url / audioTrack2Url)
 ```
+
+---
+
+## `midiaPorIdiomaService.js` (Fase 7, frente B)
+
+Legendas e capas por idioma. `paraWebVtt` (SRT/VTT em UTF-8, até 1 MB, exige linha de horário), `salvarLegenda`/`removerLegenda` (um update por idioma, nunca a lista inteira: quatro idiomas enviados juntos ficam os quatro), `salvarCapaDoEpisodio`/`removerCapaDoEpisodio`, `salvarCapaDaObra`/`removerCapaDaObra`. Guarda de dono DENTRO do update (um "Enviar para aprovação" no meio do envio não é atropelado: 409 e o arquivo sai do Bunny). Nome novo a cada envio; o arquivo substituído é apagado do Bunny. `exclusaoAutorService` apaga também esses arquivos ao excluir episódio ou obra.

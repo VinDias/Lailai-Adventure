@@ -10,6 +10,7 @@ import { formatarValorMonetario } from '../utils/currency';
 import ImageWithFallback from './ImageWithFallback';
 import EnvioPastaEpisodio from './EnvioEpisodio/EnvioPastaEpisodio';
 import GradePaineis from './EnvioEpisodio/GradePaineis';
+import MidiaPorIdioma from './MidiaPorIdioma';
 import EnvioVideoEpisodio from './EnvioEpisodio/EnvioVideoEpisodio';
 // Fonte ÚNICA dos 19 slugs do vocabulário fechado de tags (Fase 5 Bloco 2) —
 // MESMO JSON que o backend (utils/tagsVocabulario.js) e o TagsChipInput do
@@ -487,6 +488,8 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
   // Frente A, item 9: envio do vídeo do episódio de V-Show ou Anicom, direto
   // do navegador ao Bunny (components/EnvioEpisodio/EnvioVideoEpisodio).
   const [envioVideoFor, setEnvioVideoFor] = useState<any | null>(null);
+  // Legendas e capas por idioma (Fase 7, frente B): obra ou capítulo em rascunho.
+  const [midiaFor, setMidiaFor] = useState<{ alvo: 'episodio' | 'obra'; item: any; deVideo: boolean } | null>(null);
   useCamadaVoltar(!!envioVideoFor, () => setEnvioVideoFor(null));
   const mudarEstadoDoVideo = (episodeId: string, estado: string) => {
     setEpisodesOfSelected(prev => prev.map(ep => (ep._id === episodeId ? { ...ep, videoEnvio: { ...(ep.videoEnvio ?? {}), estado } } : ep)));
@@ -964,6 +967,13 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
                         >
                           {t('portal.works.submitWork')}
                         </button>
+                        <button
+                          data-testid={`portal-midia-obra-${s._id}`}
+                          onClick={() => setMidiaFor({ alvo: 'obra', item: s, deVideo: false })}
+                          className="flex-1 py-2.5 bg-white/5 border border-white/10 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-white/10 transition-all"
+                        >
+                          {t('midia.botaoObra')}
+                        </button>
                       </div>
                     )}
 
@@ -1093,6 +1103,15 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
                                       )}
                                     </div>
                                   </div>
+                                )}
+                                {podeGerenciar && (
+                                  <button
+                                    data-testid={`portal-midia-ep-${ep._id}`}
+                                    onClick={() => setMidiaFor({ alvo: 'episodio', item: ep, deVideo })}
+                                    className="mt-2 text-[10px] font-black text-rose-500 uppercase tracking-widest"
+                                  >
+                                    {t(deVideo ? 'midia.botao' : 'midia.botaoObra')}
+                                  </button>
                                 )}
                                 {podeGerenciar && !deVideo && (
                                   <div className="flex gap-2 mt-2">
@@ -1430,6 +1449,24 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
             if (selectedSeriesId) carregarRevisoes(selectedSeriesId);
             if (!atualizado?._id) return;
             setEpisodesOfSelected(prev => prev.map(ep => (ep._id === atualizado._id ? { ...ep, ...atualizado } : ep)));
+          }}
+        />
+      )}
+
+      {midiaFor && (
+        <MidiaPorIdioma
+          key={`${midiaFor.alvo}-${midiaFor.item._id}`}
+          alvo={midiaFor.alvo}
+          id={String(midiaFor.item._id)}
+          titulo={midiaFor.item.title}
+          semLegenda={midiaFor.alvo === 'obra' || !midiaFor.deVideo}
+          subtitles={midiaFor.item.subtitles}
+          capas={midiaFor.alvo === 'obra' ? midiaFor.item.coverByLang : midiaFor.item.thumbnailByLang}
+          onClose={() => setMidiaFor(null)}
+          onChange={(r) => {
+            const alvoId = String(midiaFor.item._id);
+            if (midiaFor.alvo === 'episodio') setEpisodesOfSelected(prev => prev.map(ep => (String(ep._id) === alvoId ? { ...ep, ...(r.subtitles ? { subtitles: r.subtitles } : {}), ...(r.thumbnailByLang ? { thumbnailByLang: r.thumbnailByLang } : {}) } : ep)));
+            else setSeriesList(prev => prev.map(x => (String(x._id) === alvoId ? { ...x, ...(r.coverByLang ? { coverByLang: r.coverByLang } : {}) } : x)));
           }}
         />
       )}

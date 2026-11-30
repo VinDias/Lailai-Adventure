@@ -17,6 +17,7 @@ import CanaisPanel from './CanaisPanel';
 import CuradoriaPanel from './CuradoriaPanel';
 import EnvioPastaEpisodio from '../EnvioEpisodio/EnvioPastaEpisodio';
 import GradePaineis from '../EnvioEpisodio/GradePaineis';
+import MidiaPorIdioma from '../MidiaPorIdioma';
 // Fonte ÚNICA dos 19 slugs do vocabulário fechado de tags (Fase 5 Bloco 2) —
 // o TagsChipInput (admin/fila) importa o MESMO JSON que o backend
 // (utils/tagsVocabulario.js), nunca uma lista duplicada (spec, "O
@@ -289,6 +290,9 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const [batchDragOver, setBatchDragOver] = useState(false);
   const batchInputRef = useRef<HTMLInputElement>(null);
   const [batchLanguage, setBatchLanguage] = useState<'original' | 'pt' | 'en' | 'es' | 'zh'>('original');
+
+  // Legendas e capas por idioma (Fase 7, frente B)
+  const [midiaIdioma, setMidiaIdioma] = useState<{ alvo: 'episodio' | 'obra'; item: any } | null>(null);
 
   // Editor de labels de faixas de áudio HLS
   const [audioLabelModal, setAudioLabelModal] = useState<{ ep: any } | null>(null);
@@ -1089,6 +1093,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <button onClick={() => openEditSeries(item)} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Editar título, gênero e descrição"><Pencil size={16} /></button>
+                            <button onClick={() => setMidiaIdioma({ alvo: 'obra', item })} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Capas por idioma"><Languages size={16} /></button>
                             <button onClick={() => handleSelectSeries(item)} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Gerenciar episódios"><List size={16} /></button>
                             <button onClick={() => handleReorder(id, 'up')} className="p-2 bg-white/5 rounded-lg text-zinc-500 hover:text-white"><ArrowUp size={16} /></button>
                             <button onClick={() => handleReorder(id, 'down')} className="p-2 bg-white/5 rounded-lg text-zinc-500 hover:text-white"><ArrowDown size={16} /></button>
@@ -1209,6 +1214,13 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                                 <Music size={15} />
                               </button>
                             )}
+                            <button
+                              onClick={() => setMidiaIdioma({ alvo: 'episodio', item: ep })}
+                              className={`p-2 rounded-lg transition-all ${(ep.subtitles?.length || Object.values(ep.thumbnailByLang || {}).some(Boolean)) ? 'bg-violet-600/20 text-violet-400 hover:bg-violet-600/30' : 'bg-white/5 text-zinc-400 hover:text-violet-400 hover:bg-violet-600/20'}`}
+                              title={selectedSeries?.content_type === 'hiqua' ? 'Capas por idioma' : 'Legendas e capas por idioma'}
+                            >
+                              <Languages size={15} />
+                            </button>
                             {selectedSeries?.content_type === 'hiqua' && (
                               <button onClick={() => handleOpenPanels(ep)} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Gerenciar painéis"><BookOpen size={15} /></button>
                             )}
@@ -1804,6 +1816,25 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
         onChange={handleVideoFileChange}
       />
 
+
+      {/* Modal — Legendas e capas por idioma */}
+      {midiaIdioma && (
+        <MidiaPorIdioma
+          key={`${midiaIdioma.alvo}-${midiaIdioma.item._id || midiaIdioma.item.id}`}
+          alvo={midiaIdioma.alvo}
+          id={String(midiaIdioma.item._id || midiaIdioma.item.id)}
+          titulo={midiaIdioma.item.title}
+          semLegenda={midiaIdioma.alvo === 'obra' || selectedSeries?.content_type === 'hiqua'}
+          subtitles={midiaIdioma.item.subtitles}
+          capas={midiaIdioma.alvo === 'obra' ? midiaIdioma.item.coverByLang : midiaIdioma.item.thumbnailByLang}
+          onClose={() => setMidiaIdioma(null)}
+          onChange={(r) => {
+            const alvoId = String(midiaIdioma.item._id || midiaIdioma.item.id);
+            if (midiaIdioma.alvo === 'obra') setContentList(prev => prev.map(c => String(c._id || c.id) === alvoId ? { ...c, ...(r.coverByLang ? { coverByLang: r.coverByLang } : {}) } : c));
+            else setEpisodes(prev => prev.map(e => String(e._id || e.id) === alvoId ? { ...e, ...(r.subtitles ? { subtitles: r.subtitles } : {}), ...(r.thumbnailByLang ? { thumbnailByLang: r.thumbnailByLang } : {}) } : e));
+          }}
+        />
+      )}
 
       {/* Modal — Labels de Áudio HLS */}
       {audioLabelModal && (

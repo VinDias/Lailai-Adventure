@@ -4,7 +4,8 @@ import { Series, User } from '../types';
 import { api } from '../services/api';
 import { X } from 'lucide-react';
 import ImageWithFallback from './ImageWithFallback';
-import { useT } from '../contexts/I18nContext';
+import { useT, useI18n } from '../contexts/I18nContext';
+import { capaDaObra, capaDoEpisodio } from '../utils/capaPorIdioma';
 
 interface MyFavoritesProps {
   user: User | null;
@@ -13,6 +14,7 @@ interface MyFavoritesProps {
 
 const MyFavorites: React.FC<MyFavoritesProps> = ({ user, onOpenSeries }) => {
   const t = useT();
+  const { lang } = useI18n();
   const [favorites, setFavorites] = useState<{ seriesId: string; series: Series }[]>([]);
   const [loading, setLoading] = useState(true);
   const [removingId, setRemovingId] = useState<string | null>(null);
@@ -58,7 +60,7 @@ const MyFavorites: React.FC<MyFavoritesProps> = ({ user, onOpenSeries }) => {
           {favorites.map(({ series: s }) => (
             <div key={String(s._id)} onClick={() => onOpenSeries(String(s._id), s.content_type)} className="group cursor-pointer">
               <div className="aspect-[9/16] bg-black rounded-[2.5rem] overflow-hidden relative ring-1 ring-white/5 transition-all group-hover:scale-[1.02] shadow-2xl">
-                <ImageWithFallback src={s.cover_image} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" alt={s.title} />
+                <ImageWithFallback src={capaDaObra(s, lang)} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" alt={s.title} />
                 <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" />
                 <button
                   onClick={(e) => handleRemove(e, String(s._id))}

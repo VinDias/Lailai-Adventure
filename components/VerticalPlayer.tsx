@@ -2,14 +2,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { Video, User } from '../types';
-import { X, ThumbsUp, ThumbsDown, Play, Pause, Volume2, VolumeX, Maximize, Settings, RotateCcw, RotateCw } from 'lucide-react';
+import { X, ThumbsUp, ThumbsDown, Play, Pause, Volume2, VolumeX, Maximize, Settings, RotateCcw, RotateCw, Subtitles } from 'lucide-react';
 import AdComponent from './AdComponent';
 import ConteudoBloqueado, { MotivoBloqueio } from './ConteudoBloqueado';
 import { api } from '../services/api';
 import { isPremiumActive } from '../utils/premium';
-import { useT } from '../contexts/I18nContext';
+import { useT, useI18n } from '../contexts/I18nContext';
 import { rotulosDasFaixas } from '../utils/rotulosDeAudio';
 import { useProgress } from '../hooks/useProgress';
+import { useTelaCheiaNaLeitura } from '../hooks/useTelaCheiaNaLeitura';
 
 interface PlayerProps {
   video: Video;
@@ -37,8 +38,12 @@ const fmt = (s: number) => {
 // usado para decidir se ainda vale a pena pular para o segundo salvo.
 const LIMIAR_SEGUNDOS_PROPRIO = 2;
 
+// Rótulo curto de cada idioma de legenda (nome do idioma na própria língua).
+const ROTULO_LEGENDA: Record<string, string> = { pt: 'PT-BR', en: 'English', es: 'Español', zh: '中文' };
+
 const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarConta, onAssinar, previa = false }) => {
   const t = useT();
+  const { lang } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -67,6 +72,30 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
   const [isMuted, setIsMuted] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [showQuality, setShowQuality] = useState(false);
+
+  // Legendas (Fase 7, frente B, item 1). O texto de cada idioma é buscado com o
+  // login e entregue ao <track> como Blob: o <track> não manda o token e o CDN
+  // pode não mandar CORS. Idiomas disponíveis vêm da lista de episódios.
+  const legendas = video.legendas ?? [];
+  const [legendaAtiva, setLegendaAtiva] = useState<string | null>(null);
+  const [faixasLegenda, setFaixasLegenda] = useState<Record<string, string>>({});
+  const faixasRef = useRef<Record<string, string>>({});
+  const [telaCheiaDaPagina, setTelaCheiaDaPagina] = useState(false);
+
+  // Tela cheia automática ao abrir o vídeo (extra de 30/11/2026), a MESMA do
+  // leitor de quadrinhos (hooks/useTelaCheiaNaLeitura.ts): só em aparelho de
+  // toque, pede para a página, o navegador pode recusar (o primeiro toque na
+  // tela tenta de novo) e o "voltar" do Android fecha o player de uma vez.
+  // Fica ligada também durante o anúncio: o toque que abriu o vídeo é o que o
+  // navegador aceita, e o anúncio já passa em tela cheia. Prévia do moderador
+  // e convite de conteúdo pago não pedem.
+  useTelaCheiaNaLeitura(!previa && !bloqueio, onClose);
+  useEffect(() => {
+    const aoMudar = () => setTelaCheiaDaPagina(document.fullscreenElement === document.documentElement);
+    document.addEventListener('fullscreenchange', aoMudar);
+    aoMudar();
+    return () => document.removeEventListener('fullscreenchange', aoMudar);
+  }, []);
 
   // video.id é o id do episódio/vídeo em si; o id da série/obra vem em
   // video.seriesId (ver App.tsx). Fallback para video.id cobre chamadores
@@ -259,6 +288,44 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
     }
   };
 
+  const escolherLegenda = async (idioma: string | null) => {
+    if (idioma === null) { setLegendaAtiva(null); return; }
+    if (!faixasRef.current[idioma]) {
+      try {
+        const texto = await api.getLegendaTexto(String(video.id), idioma);
+        const blobUrl = URL.createObjectURL(new Blob([texto], { type: 'text/vtt' }));
+        faixasRef.current = { ...faixasRef.current, [idioma]: blobUrl };
+        setFaixasLegenda(faixasRef.current);
+      } catch {
+        // Legenda que não carrega não derruba o vídeo: segue sem ela.
+        return;
+      }
+    }
+    setLegendaAtiva(idioma);
+  };
+
+  // Idioma da pessoa já selecionado, se o episódio tiver legenda nele.
+  const legendasChave = legendas.join(',');
+  useEffect(() => {
+    if (showAd) return;
+    if (legendas.includes(lang)) escolherLegenda(lang);
+    else setLegendaAtiva(null);
+  }, [video.id, showAd, lang, legendasChave]);
+
+  // Liga só a faixa escolhida (as outras ficam escondidas).
+  useEffect(() => {
+    const lista = videoRef.current?.textTracks;
+    if (!lista) return;
+    for (let i = 0; i < lista.length; i++) {
+      lista[i].mode = lista[i].language === legendaAtiva ? 'showing' : 'hidden';
+    }
+  }, [legendaAtiva, faixasLegenda, showAd]);
+
+  useEffect(() => () => {
+    Object.values(faixasRef.current).forEach(u => { try { URL.revokeObjectURL(u); } catch { /* já liberado */ } });
+    faixasRef.current = {};
+  }, [video.id]);
+
   useEffect(() => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
     if (isPlaying) {
@@ -305,7 +372,7 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
   const toggleFullscreen = () => {
     const el = containerRef.current;
     if (!el) return;
-    if (!document.fullscreenElement) el.requestFullscreen().catch(() => {});
+    if (!document.fullscreenElement) { try { Promise.resolve(el.requestFullscreen()).catch(() => {}); } catch { /* navegador recusou */ } }
     else document.exitFullscreen().catch(() => {});
   };
 
@@ -379,7 +446,11 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
         className="w-full h-full object-contain"
         playsInline
         onClick={() => { revealControls(); togglePlay(); }}
-      />
+      >
+        {legendas.filter(l => faixasLegenda[l]).map(l => (
+          <track key={l} kind="subtitles" srcLang={l} label={ROTULO_LEGENDA[l] ?? l} src={faixasLegenda[l]} default={l === legendaAtiva} />
+        ))}
+      </video>
 
       {isBuffering && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -406,6 +477,29 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
                   className={`text-[10px] font-black px-3 py-1.5 rounded-full transition-all ${currentAudioTrack === (track.id ?? i) ? 'bg-rose-600 text-white' : 'text-white/70 hover:text-white'}`}
                 >
                   {rotulosDeAudio[i]}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {legendas.length > 0 && (
+            <div role="group" aria-label={t('player.subtitles')} className="flex items-center gap-1 bg-black/50 backdrop-blur-sm rounded-full border border-white/10 p-1">
+              <Subtitles size={14} className="ml-2 text-white/60" aria-hidden="true" />
+              <button
+                onClick={() => escolherLegenda(null)}
+                aria-pressed={legendaAtiva === null}
+                className={`text-[10px] font-black px-3 py-1.5 rounded-full transition-all ${legendaAtiva === null ? 'bg-rose-600 text-white' : 'text-white/70 hover:text-white'}`}
+              >
+                {t('player.subtitlesOff')}
+              </button>
+              {legendas.map(l => (
+                <button
+                  key={l}
+                  onClick={() => escolherLegenda(l)}
+                  aria-pressed={legendaAtiva === l}
+                  className={`text-[10px] font-black px-3 py-1.5 rounded-full transition-all ${legendaAtiva === l ? 'bg-rose-600 text-white' : 'text-white/70 hover:text-white'}`}
+                >
+                  {ROTULO_LEGENDA[l] ?? l}
                 </button>
               ))}
             </div>
@@ -483,7 +577,11 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
                 <Settings size={20} />
               </button>
             )}
-            <button onClick={toggleFullscreen} className="text-white/80 hover:text-white transition-colors p-1"><Maximize size={20} /></button>
+            {/* Com a PÁGINA já em tela cheia (celular), sair por aqui fecharia o
+                player (é o "voltar" do hook): o botão só aparece quando serve. */}
+            {!telaCheiaDaPagina && (
+              <button onClick={toggleFullscreen} aria-label="Tela cheia" className="text-white/80 hover:text-white transition-colors p-1"><Maximize size={20} /></button>
+            )}
           </div>
         </div>
       </div>

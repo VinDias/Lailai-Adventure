@@ -123,3 +123,11 @@ O `WebtoonReader` entra em tela cheia no celular (`hooks/useTelaCheiaNaLeitura.t
 - Estado local gerenciado com `useState`/`useEffect` do React 19
 - Nenhuma biblioteca de gerenciamento de estado global (sem Redux/Zustand)
 - **i18n:** strings de UI voltadas ao usuário vêm de `i18n/translations.ts` via hook `useT()` do `contexts/I18nContext.tsx` (PT/EN/ES/ZH, persistido em `lorflux_language` — a mesma chave usada pelo `WebtoonReader` para os balões). Textos do Admin e conteúdo legal permanecem em PT.
+
+---
+
+## Fase 7, frente B
+
+- `MidiaPorIdioma.tsx`: janela de legendas e capas por idioma (admin: botão no episódio e na obra do Gerenciar Conteúdo; autor: Meu Estúdio, obra e capítulo em rascunho). Mostra a mensagem do servidor quando recusa (ex.: capítulo no ar).
+- `VerticalPlayer.tsx`: seletor de legendas (idioma da interface pré-selecionado se houver legenda nele; texto buscado com o login e entregue ao `<track>` como Blob) e tela cheia automática via `hooks/useTelaCheiaNaLeitura.ts` (a mesma do leitor de quadrinhos: só toque, página inteira, recusa tenta de novo no 1º toque, voltar do Android fecha). Com a página em tela cheia o botão de tela cheia some.
+- Capas por idioma: `utils/capaPorIdioma.ts` (`capaDaObra`, `capaDoEpisodio`: capa do idioma ou a original) usadas em HQCine, VFilm, HiQua, AgendaView, SearchOverlay, MyFavorites, CanalPublico e ContinueCarousel.

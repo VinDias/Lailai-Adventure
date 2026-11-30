@@ -22,6 +22,23 @@ const EpisodeSchema = new mongoose.Schema({
     autorizadoAte: { type: Date },
   },
   thumbnail: { type: String },
+  // Fase 7, frente B, item 2: capa do episódio por idioma. Sem a do idioma do
+  // leitor, vale `thumbnail` (a original). Só quem grava é
+  // services/midiaPorIdiomaService.js.
+  thumbnailByLang: {
+    pt: { type: String, default: '' },
+    en: { type: String, default: '' },
+    es: { type: String, default: '' },
+    zh: { type: String, default: '' }
+  },
+  // Fase 7, frente B, item 1: um arquivo de legenda (WebVTT) por idioma. Só
+  // quem grava é services/midiaPorIdiomaService.js (um update por idioma).
+  subtitles: [{
+    _id: false,
+    language: { type: String, enum: ['pt', 'en', 'es', 'zh'], required: true },
+    url: { type: String, required: true },
+    bytes: Number,
+  }],
   duration: { type: Number },
   panels: [{
     image_url: String,
