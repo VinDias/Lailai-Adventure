@@ -1,13 +1,13 @@
 # Andamento da Fase 7, frentes B e C (30/11/2026)
 
-Escopo combinado na 99 em 30/11: B R$ 800 + C R$ 650 + tela cheia automática no player de vídeo R$ 70 = R$ 1.520, 19 dias úteis, pagamento na entrega. Este trabalho foi adiantado SÓ no código local, só com o que não depende das 4 respostas do cliente. Nada foi publicado, nada foi enviado ao cliente, nada tocou a VPS, o Stripe real, a Play ou o banco de produção.
+Escopo CONTRATADO na 99 em 30/11 às 19:43 (projeto 802095, pagamento garantido): B + C + tela cheia automática + estorno automático, R$ 1.600 (B R$ 800, C R$ 650, tela cheia R$ 70, estorno R$ 80), 20 dias úteis. Este trabalho foi feito SÓ no código local. Primeiro o que não dependia das respostas do cliente (B1, B2, tela cheia, C1 a C4, C6); depois, com as respostas do Vin de 30/11 18:08-18:13, o B3 (anúncios), o estorno automático e o C5 (Termos), descritos em "Segunda rodada" abaixo. Nada foi publicado, nada foi enviado ao cliente, nada tocou a VPS, o Stripe real, a Play ou o banco de produção.
 
 ## Onde está o código
 
 | Branch | Base | Commit | O que tem |
 |---|---|---|---|
-| `feat/fase7-b-video` | `origin/main` (ddcc0e6) | `1a02399` e `a7bf3af` | B1 legendas, B2 capas por idioma, tela cheia automática; `a7bf3af` = conserto da legenda cortada (achado no E2E de 30/11) |
-| `feat/fase7-c-bilhete` | `feat/fase7-b-video` (a7bf3af) | ver `git log` (C, números da suíte, E2E) | C1, C2, C3, C4, C6; REBASEADO sobre o `a7bf3af` em 30/11 (os hashes de C mudaram) |
+| `feat/fase7-b-video` | `origin/main` (ddcc0e6) | `1a02399`, `a7bf3af`, `3f2b054` | B1 legendas, B2 capas por idioma, tela cheia automática; `a7bf3af` = conserto da legenda cortada (achado no E2E de 30/11); `3f2b054` = B3 anúncios e AdSense no repasse |
+| `feat/fase7-c-bilhete` | `feat/fase7-b-video` (3f2b054) | ver `git log` e a seção de hashes no fim | C1 a C4, C6, estorno automático e C5; REBASEADO sobre o B3 em 30/11 (os hashes de C mudaram de novo) |
 
 C foi feita SOBRE o B de propósito: as duas frentes mexem nos mesmos arquivos (`models/Series.js`, `server.js`, `i18n/translations.ts`, `services/api.ts`, `types.ts`, `routes/content.js`, `components/Admin/AdminDashboard.tsx`) e a ordem B depois C mescla sem conflito. Para mesclar só o C, o B precisa vir antes.
 
@@ -30,11 +30,35 @@ Worktrees: `Lailai-Adventure/.claude/worktrees/fase7-b` e `.../fase7-c`.
 - **C6, testes de compra e entrega** com Stripe simulado (criação da sessão com um Stripe falso, webhook assinado de verdade com segredo de teste).
 - LGPD: a exportação da conta lista os bilhetes; a exclusão da conta anonimiza o bilhete (some o vínculo pessoal, o repasse continua).
 
-## O que espera as 4 respostas do cliente
+## Segunda rodada (30/11, depois do aceite): B3, estorno automático, C5
 
-1. **AdSense aprovado e ID do bloco, anúncio de terceiros e promoção Lorflux no mesmo espaço ou separados, receita do AdSense no repasse ou não:** tudo isso é o B3 (anúncios), que NÃO foi iniciado. Sem as respostas não dá nem para desenhar o cadastro e o relatório separados.
-2. **Estorno do bilhete (7 dias de desistência):** o webhook NÃO trata `charge.refunded`. O ponto de extensão existe e está testado: `bilheteService.revogarBilhete({ stripeSessionId | stripePaymentIntentId, motivo })` tira o acesso e tira o bilhete do repasse. Se a resposta for "tira o acesso sozinho": ligar essa função ao evento `charge.refunded` em `routes/payment.js` (o `metadata` da sessão já vai também no pagamento, para achar o bilhete), e habilitar o evento no painel do Stripe (lição do `invoice.paid`, `REGRESSOES.md` de 22/10/2026; ajustar `tests/backend/webhookEventosStripe.test.js`). Se for caso a caso: o admin estorna no painel do Stripe e alguém chama a função à mão (hoje não há botão no admin para isso; é meio dia a mais se o cliente quiser).
-3. **C5, texto dos Termos de Uso:** só há um marcador, `TODO(fase7-C5)` em `components/LegalPolicy.tsx`, com os pontos que a cláusula precisa cobrir. O texto jurídico é do cliente e depende da resposta do estorno.
+Respostas do Vin: AdSense ainda NÃO aprovado (espaço pronto para receber o ID por configuração); ordem Google primeiro e promoção da Lorflux depois; receita do AdSense no repasse, 60% autor e 40% Lorflux, em quadrinhos, novelas verticais e animações; estorno do bilhete AUTOMÁTICO pelo webhook do Stripe.
+
+### B3, anúncios (commit `3f2b054`, branch B)
+
+- **Cadastro separado.** `Ad.tipo`: `terceiro` (padrão; anunciante paga) ou `promocao` (divulgação das produções da Lorflux). Anúncio antigo, sem o campo, vale como terceiro. No painel (Anúncios) a lista vem em duas seções e o formulário tem o seletor "Tipo". API valida o tipo (400 se inválido).
+- **Relatório separado.** `GET /api/admin/ads/relatorio?period=YYYY-MM` (admin): impressões, cliques e CTR do mês por anúncio, em `terceiros` e `promocao`, lido do log de eventos (sem os marcados como fraude). Aparece embaixo da lista de anúncios (`components/Admin/AdsReport.tsx`).
+- **Ordem de veiculação: Google, terceiros, promoção da Lorflux.** O espaço do Google (`components/Ads.tsx`) só aparece com ID do bloco configurado E consentimento de cookies (LGPD); sem eles entra o anúncio próprio, e `utils/escolherAnuncio.ts` sorteia primeiro entre os de terceiros e só cai na promoção se não houver terceiro ativo. O anúncio em tela cheia antes do vídeo (`AdComponent`) usa a mesma escolha (o Google não serve esse formato).
+- **ID do AdSense por configuração.** Já existia em Configurações do painel (`adsense_client_id`, `adsense_slot_id`). Novo: o servidor só aceita o formato do Google (`ca-pub-` + dígitos; bloco só dígitos) ou vazio, porque o valor vira atributo de HTML e parte da URL do script. Vazio = AdSense desligado e o espaço do Google não aparece.
+- **Receita do AdSense no repasse.** O admin informa o valor do mês em reais no painel Royalties (bloco "Google AdSense", `PUT /api/admin/royalties/adsense`, guardado em centavos inteiros, modelo `AdsenseReceita`, um registro por mês; informar de novo corrige). O relatório calcula 60% para os autores e 40% para a Lorflux (`Setting adsense_author_share`, padrão 0,6) e entra no relatório de royalties e no CSV como bloco próprio, fora do pool e do fechamento, como o Super Reader.
+- **Promoção da Lorflux sai da conta do CPM.** Impressão de promoção da Lorflux não gera receita, então deixou de contar nas "impressões válidas" do pool sugerido (`adImpressions`). Impressão sem `adId` ou de terceiros conta como antes.
+
+**DECISÃO sobre o rateio entre autores (a proposta não dizia):** a receita do AdSense é do site inteiro, não de uma obra. Usei a MESMA base do pool mensal atual: a parte dos autores (60%) é dividida entre os canais na proporção dos pontos (views/leituras válidas) do mês. Em centavos, pelo método do maior resto, então a soma dos canais bate exatamente com os 60%. Mês sem nenhum ponto: o valor dos autores aparece como "não rateado" no painel. A divisão 60/40 vale para quadrinhos, novelas verticais e animações juntos (os pontos já somam os três tipos). Se o Vin quiser rateio por tipo de conteúdo ou por impressões do AdSense, é mudança pequena, mas ele precisa dizer. A receita do AdSense NÃO entra no snapshot de fechamento do período (`RoyaltyPeriod`), porque o Google fecha o valor do mês depois; o valor pode ser informado ou corrigido a qualquer hora. A tela do ilustrador (portal) NÃO mostra o AdSense; só o relatório do admin e o CSV.
+
+### Estorno automático (frente C)
+
+- `charge.refunded` no webhook (`routes/payment.js`), com a mesma assinatura conferida do resto, chama `bilheteService.revogarPorEstorno(charge)`: acha o bilhete pelo `payment_intent`, e se o estorno for TOTAL (`refunded` ou `amount_refunded >= amount`) marca `status: 'revogado'`. O acesso cai na hora (a porta de autorização só aceita bilhete ativo) e o bilhete sai do repasse.
+- **Idempotente:** reenvio do mesmo evento, ou outro evento do mesmo pagamento, não reescreve nada (motivo e data ficam os do primeiro).
+- **Estorno parcial NÃO tira o acesso** (decisão minha: devolver parte é gesto comercial). Se o Vin quiser que qualquer estorno bloqueie, é trocar uma condição; avisar.
+- Cobrança que não é de bilhete (Premium, Super Reader) é ignorada com 200.
+- Se o estorno chegar ANTES de o bilhete ser gravado (a cobrança tem `metadata.tipo = bilhete_cinema` mas ainda não existe o registro), o webhook responde 500 de propósito: o Stripe reenvia e na volta revoga; senão o bilhete nasceria ativo já estornado.
+- **Reverter o repasse:** o bilhete revogado sai da soma do mês da compra. O relatório ganhou `bilhete.estornos` (estornos feitos NO mês, e quantos são de compra de mês anterior, com o valor do autor), na tela e no CSV, para o admin saber que o repasse de um mês já fechado ou pago precisa de desconto.
+- **Falta habilitar o evento `charge.refunded` no endpoint de webhook do Stripe** (lição do `invoice.paid`, REGRESSOES.md 22/10/2026). `charge.refunded` entrou em `EVENTOS_ESPERADOS` (`scripts/verificarWebhookStripe.js`); depois de habilitar, rodar `node scripts/verificarWebhookStripe.js` na VPS. Eventos `refund.created`/`charge.refund.updated` não são necessários: `charge.refunded` já traz o estado completo da cobrança. Estorno por contestação (chargeback) não está no escopo e NÃO bloqueia o acesso.
+- Testes: `tests/backend/bilheteCinema.test.js` bloco C7 (webhook assinado de teste: bloqueio, reenvio, assinatura inválida, parcial, parciais que somam o total, só a compra estornada, cobrança alheia, estorno antes do bilhete, relatório, mês anterior) e `tests/backend/webhookEventosStripe.test.js`. Sem o handler, 7 testes do C7 e 2 do evento declarado falham (feito numa cópia do arquivo, restaurado em seguida).
+
+### C5, Termos de Uso
+
+Cláusula "6. Bilhete de Cinema" em `components/LegalPolicy.tsx` (numeração seguinte: 7 Encerramento, 8 Contato; data da última atualização 30/11/2026): compra avulsa só de obra fechada, no site, pagamento único; acesso enquanto a obra estiver no catálogo (não é compra definitiva); aviso de 15 dias por e-mail para obra licenciada; Lorflux Original não sai; desistência em 7 dias corridos da data do pagamento, por e-mail a contato@lorflux.com, com estorno pelo mesmo meio e bloqueio automático do acesso; depois de 7 dias sem devolução. **O texto jurídico deve ser revisado pelo Vin antes de ir ao ar** (o e-mail de contato e o "mesmo que já tenha lido" são escolhas minhas). Teste: `tests/frontend/legalPolicy.test.tsx`.
 
 ## Decisões que tomei sem o plano cobrir (confirmar com o Fellipe)
 
@@ -51,18 +75,10 @@ Worktrees: `Lailai-Adventure/.claude/worktrees/fase7-b` e `.../fase7-c`.
 - **CORS do CDN das legendas:** contornado de propósito (o player lê o texto pela API e entrega ao `<track>` como Blob), mas o texto passa pelo servidor da Lorflux a cada abertura de episódio com legenda (arquivo de poucos KB, `Cache-Control: private, max-age=300`).
 - **Legenda em aparelho real:** `textTracks` não existe no ambiente de teste. A seleção do `<track>` e o desenho da legenda sobre o vídeo só se confere no navegador (lista abaixo).
 - **Tela cheia na TWA instalada:** o hook foi provado em simulador de API; se a barra do sistema some de fato e se o "voltar" fecha em um toque só se confere no aparelho (já era a ressalva do leitor de quadrinhos).
-- **Webhook do Stripe da produção:** o bilhete usa `checkout.session.completed`, que já está habilitado no endpoint (é o evento do Premium e do Super Reader). Nenhum evento novo foi necessário. Conferir com `node scripts/verificarWebhookStripe.js` na VPS antes do deploy, como de costume.
+- **Webhook do Stripe da produção:** o bilhete usa `checkout.session.completed`, que já está habilitado no endpoint (é o evento do Premium e do Super Reader). O estorno automático precisa de um evento NOVO, `charge.refunded`, habilitado no endpoint (ver Segunda rodada). Conferir com `node scripts/verificarWebhookStripe.js` na VPS antes do deploy, como de costume.
 - **Dados de produção:** os campos novos são opcionais e têm padrão; obras e episódios existentes não precisam de migração. O índice novo é só da coleção nova `bilhetecinemas`.
 - **Aviso de 15 dias depende do e-mail (SMTP) da VPS.** Se o envio falhar para todos, a varredura tenta de novo na próxima rodada; se falhar só para alguns, não repete (quem falhou não recebe).
 - **Mescla:** B antes de C. O arquivo `components/Admin/AdminDashboard.tsx` é grande e foi tocado nas duas frentes (blocos diferentes).
-
-## Respostas do cliente (30/11, depois deste trabalho ter sido feito)
-
-O Vin respondeu as perguntas. NADA disto foi iniciado (a proposta de B3 e estorno está no projeto novo 802095, R$ 1.600, 20 dias úteis, ainda não aceita):
-
-- **AdSense:** ainda NÃO aprovado, fica para depois; deixar o espaço pronto para receber o ID do bloco por configuração. Ordem: anúncio do Google primeiro e a promoção da Lorflux depois. Receita do AdSense entra no repasse: 60% autor / 40% Lorflux (quadrinhos, novelas verticais e animações).
-- **Estorno do Bilhete:** AUTOMÁTICO pelo webhook do Stripe (`charge.refunded` liga o `revogarBilhete` já pronto; margem de 1 dia útil). Lembrete do que isso exige (seção acima): habilitar o evento no painel do Stripe, achar o bilhete pelo `payment_intent` (o `metadata` já vai no pagamento) e ajustar `tests/backend/webhookEventosStripe.test.js`.
-- C5 (texto dos Termos) segue com o cliente.
 
 ## Conferências no navegador (30/11/2026, `scripts/e2eFase7BC.cjs`)
 
@@ -84,6 +100,8 @@ Ambiente 100% local: MongoDB em memória, servidor da Lorflux em NODE_ENV=test, 
 
 **DEFEITO 1 (achado no passo 2, consertado no B): legenda cortada e enorme.** O `<video>` ocupa a tela inteira e o Chromium desenhava a legenda na borda de baixo, em letra proporcional à tela (enorme no celular), cortada pela borda e atrás da barra de controles. Conserto: classe `player-video` no `<video>` com folga embaixo (`6.5rem` + área segura) e `::cue` com letra fixa de 18 px (`src/index.css`). Teste: `tests/frontend/legendaNoPlayerCss.test.ts` (o jsdom não desenha legenda; o teste guarda a causa: classe no vídeo, folga e tamanho de letra; falha na versão sem o conserto, provado numa cópia). Com os controles visíveis a legenda ainda fica sobre o degradê do título; com o vídeo tocando os controles somem em 3 s e ela fica limpa.
 
+Repetido em 30/11 à noite sobre o código rebaseado (B3, estorno e C5 incluídos; build de produção novo): as 11 conferências passaram de novo (inclui compra, repasse e CSV do bilhete). O B3 e o estorno só têm teste automatizado (backend e componentes); não foram conferidos em navegador (o script não cobre anúncios, AdSense nem o estorno).
+
 Observações (sem alteração): (a) o `FormField` do painel do admin não liga o `<label>` ao campo (acessibilidade, já era assim); (b) em modo dev (Vite) o `StrictMode` atrapalha a tela cheia, só lá.
 
 ## Só se confere no aparelho real
@@ -100,6 +118,8 @@ Observações (sem alteração): (a) o `FormField` do painel do admin não liga 
 |---|---|---|
 | main em ddcc0e6 (ponto de partida, ESTADO.md) | 823 | 1490 |
 | `feat/fase7-b-video` (a7bf3af, com o teste da legenda) | 78 arquivos, 852 testes | 57 arquivos, 1512 testes (1 todo) |
-| `feat/fase7-c-bilhete` (fim, depois do E2E) | 79 arquivos, 863 testes | 58 arquivos, 1547 testes (1 todo) |
+| `feat/fase7-c-bilhete` (fim da primeira rodada, depois do E2E) | 79 arquivos, 863 testes | 58 arquivos, 1547 testes (1 todo) |
+| `feat/fase7-b-video` com B3 (`3f2b054`) | 79 arquivos, 861 testes | 58 arquivos, 1526 testes (1 todo) |
+| `feat/fase7-c-bilhete` com estorno e C5 (`5abdba5`, sobre o B3) | 81 arquivos, 879 testes | 59 arquivos, 1572 testes (1 todo) |
 
-Todos passando nos dois branches. Testes novos: B `tests/backend/midiaPorIdioma.test.js`, `tests/frontend/legendasNoPlayer.test.tsx`, `tests/frontend/midiaPorIdioma.test.tsx`; C `tests/backend/bilheteCinema.test.js`, `tests/frontend/bilheteCinema.test.tsx`. Prova de que o teste da entrega pega a falha: com a linha do bilhete em `utils/autorizacaoConteudo.js` desligada, 4 testes de C falham (feito no próprio worktree, restaurado em seguida). Na primeira rodada completa de C o texto novo do painel de royalties colidiu com um teste antigo do Super Reader (`royaltiesPanel.superReader.test.tsx`); o texto foi reescrito, o teste antigo não foi mexido.
+Todos passando nos dois branches (segunda rodada: `tsc --noEmit` limpo). Testes novos da segunda rodada: B `tests/backend/anunciosB3.test.js` (14) e `tests/frontend/anunciosB3.test.tsx` (9); C blocos C7 em `tests/backend/bilheteCinema.test.js`, `tests/frontend/bilheteEstornos.test.tsx`, cláusula em `tests/frontend/legalPolicy.test.tsx`. Prova de que os testes pegam a falha (cópia restaurada em seguida): sem a ordem terceiros-antes-da-promoção, sem a exclusão da promoção do CPM e sem a validação do ID do AdSense, 3 testes do B3 falham. Primeira rodada, testes novos: B `tests/backend/midiaPorIdioma.test.js`, `tests/frontend/legendasNoPlayer.test.tsx`, `tests/frontend/midiaPorIdioma.test.tsx`; C `tests/backend/bilheteCinema.test.js`, `tests/frontend/bilheteCinema.test.tsx`. Prova de que o teste da entrega pega a falha: com a linha do bilhete em `utils/autorizacaoConteudo.js` desligada, 4 testes de C falham (feito no próprio worktree, restaurado em seguida). Na primeira rodada completa de C o texto novo do painel de royalties colidiu com um teste antigo do Super Reader (`royaltiesPanel.superReader.test.tsx`); o texto foi reescrito, o teste antigo não foi mexido.
