@@ -6,8 +6,8 @@ Escopo combinado na 99 em 30/11: B R$ 800 + C R$ 650 + tela cheia automática no
 
 | Branch | Base | Commit | O que tem |
 |---|---|---|---|
-| `feat/fase7-b-video` | `origin/main` (ddcc0e6) | `1a02399` | B1 legendas, B2 capas por idioma, tela cheia automática |
-| `feat/fase7-c-bilhete` | `feat/fase7-b-video` | ver `git log` (um commit de C e este documento) | C1, C2, C3, C4, C6 |
+| `feat/fase7-b-video` | `origin/main` (ddcc0e6) | `1a02399` e `a7bf3af` | B1 legendas, B2 capas por idioma, tela cheia automática; `a7bf3af` = conserto da legenda cortada (achado no E2E de 30/11) |
+| `feat/fase7-c-bilhete` | `feat/fase7-b-video` (a7bf3af) | ver `git log` (C, números da suíte, E2E) | C1, C2, C3, C4, C6; REBASEADO sobre o `a7bf3af` em 30/11 (os hashes de C mudaram) |
 
 C foi feita SOBRE o B de propósito: as duas frentes mexem nos mesmos arquivos (`models/Series.js`, `server.js`, `i18n/translations.ts`, `services/api.ts`, `types.ts`, `routes/content.js`, `components/Admin/AdminDashboard.tsx`) e a ordem B depois C mescla sem conflito. Para mesclar só o C, o B precisa vir antes.
 
@@ -99,7 +99,7 @@ Observações (sem alteração): (a) o `FormField` do painel do admin não liga 
 | Ponto | Frontend | Backend |
 |---|---|---|
 | main em ddcc0e6 (ponto de partida, ESTADO.md) | 823 | 1490 |
-| `feat/fase7-b-video` (1a02399) | 77 arquivos, 849 testes | 57 arquivos, 1512 testes (1 todo) |
-| `feat/fase7-c-bilhete` (fim) | 78 arquivos, 860 testes | 58 arquivos, 1547 testes (1 todo) |
+| `feat/fase7-b-video` (a7bf3af, com o teste da legenda) | 78 arquivos, 852 testes | 57 arquivos, 1512 testes (1 todo) |
+| `feat/fase7-c-bilhete` (fim, depois do E2E) | 79 arquivos, 863 testes | 58 arquivos, 1547 testes (1 todo) |
 
 Todos passando nos dois branches. Testes novos: B `tests/backend/midiaPorIdioma.test.js`, `tests/frontend/legendasNoPlayer.test.tsx`, `tests/frontend/midiaPorIdioma.test.tsx`; C `tests/backend/bilheteCinema.test.js`, `tests/frontend/bilheteCinema.test.tsx`. Prova de que o teste da entrega pega a falha: com a linha do bilhete em `utils/autorizacaoConteudo.js` desligada, 4 testes de C falham (feito no próprio worktree, restaurado em seguida). Na primeira rodada completa de C o texto novo do painel de royalties colidiu com um teste antigo do Super Reader (`royaltiesPanel.superReader.test.tsx`); o texto foi reescrito, o teste antigo não foi mexido.
