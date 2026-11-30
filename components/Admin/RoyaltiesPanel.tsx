@@ -67,6 +67,28 @@ const RoyaltiesPanel: React.FC = () => {
     }
   };
 
+  // Fase 7 B3: receita do AdSense do mês, informada em reais, guardada em centavos.
+  const [adsenseValor, setAdsenseValor] = useState('');
+  const [adsenseMsg, setAdsenseMsg] = useState('');
+  useEffect(() => {
+    setAdsenseValor(report?.adsense?.informada ? (report.adsense.receitaCents / 100).toFixed(2).replace('.', ',') : '');
+    setAdsenseMsg('');
+  }, [report]);
+
+  const handleAdsense = async () => {
+    const txt = adsenseValor.trim();
+    // "1.234,56" (ponto de milhar + vírgula) ou "12.50" (ponto decimal).
+    const v = Number(txt.includes(',') ? txt.replace(/\./g, '').replace(',', '.') : txt);
+    if (!adsenseValor.trim() || !Number.isFinite(v) || v < 0) { setAdsenseMsg('Informe um valor em reais, por exemplo 123,45.'); return; }
+    try {
+      await api.setAdsenseRevenue(period, Math.round(v * 100));
+      await loadReport(period);
+      setAdsenseMsg('Receita do AdSense salva.');
+    } catch (e: any) {
+      setAdsenseMsg(e?.message || 'Erro ao salvar a receita do AdSense.');
+    }
+  };
+
   const handleIntegrity = async () => {
     setCheckingIntegrity(true);
     try {
@@ -259,6 +281,61 @@ const RoyaltiesPanel: React.FC = () => {
                 </tbody>
               </table>
             </div>
+          </div>
+
+          {/* AdSense — receita informada pelo admin, fora do pool acima */}
+          <div className="rounded-3xl border border-sky-500/30 bg-sky-500/5 p-6 mb-8">
+            <h3 className="text-xl font-black tracking-tight mb-1">Google AdSense — receita do mês</h3>
+            <p className="text-[11px] text-zinc-500 font-bold mb-6">
+              Informe o valor que o Google pagou pelo mês. {Math.round((report.adsense?.authorShare ?? 0.6) * 100)}% vai para os autores, rateado pelos pontos do mês, e o resto fica com a Lorflux. Fica fora do pool e do fechamento acima.
+            </p>
+            <div className="flex items-end gap-3 flex-wrap mb-6">
+              <div>
+                <label htmlFor="adsense-valor" className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">Receita do AdSense (R$)</label>
+                <input
+                  id="adsense-valor"
+                  inputMode="decimal"
+                  value={adsenseValor}
+                  onChange={e => setAdsenseValor(e.target.value)}
+                  placeholder="0,00"
+                  className="bg-black/5 dark:bg-white/5 border border-[var(--border-color)] rounded-2xl px-4 py-3 text-[var(--text-color)] text-sm font-bold outline-none focus:border-sky-500 w-48"
+                />
+              </div>
+              <button onClick={handleAdsense} className="px-5 py-3 bg-sky-600 rounded-2xl text-sm font-black uppercase tracking-widest hover:bg-sky-500 transition-all">Salvar</button>
+              {adsenseMsg && <span className="text-xs font-bold text-zinc-400">{adsenseMsg}</span>}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-5">
+                <p className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-2">Receita informada</p>
+                <p className="text-xl font-black text-sky-400">{brlCents(report.adsense?.receitaCents ?? 0)}</p>
+              </div>
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-5">
+                <p className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-2">Autores</p>
+                <p className="text-xl font-black text-sky-400">{brlCents(report.adsense?.autorCents ?? 0)}</p>
+              </div>
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-5">
+                <p className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-2">Lorflux</p>
+                <p className="text-xl font-black text-sky-400">{brlCents(report.adsense?.plataformaCents ?? 0)}</p>
+              </div>
+            </div>
+            {(report.adsense?.porCanal?.length ?? 0) > 0 && (
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-hidden">
+                <table className="w-full text-sm">
+                  <tbody>
+                    {report.adsense.porCanal.map((c: any) => (
+                      <tr key={c.channelId || 'sem-canal'} className="border-b border-[var(--border-color)] last:border-0">
+                        <td className="px-6 py-4 font-bold">{c.channelName ?? '(canal removido)'}</td>
+                        <td className="px-6 py-4 text-right text-zinc-500 font-bold">{(c.share * 100).toFixed(1)}%</td>
+                        <td className="px-6 py-4 text-right font-black text-sky-400">{brlCents(c.autorCents)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {(report.adsense?.naoRateadoCents ?? 0) > 0 && (
+              <p className="text-amber-500 text-xs font-bold mt-3">Sem pontos de leitura neste mês: {brlCents(report.adsense.naoRateadoCents)} dos autores não tem canal para receber.</p>
+            )}
           </div>
 
           {/* Integridade + histórico */}

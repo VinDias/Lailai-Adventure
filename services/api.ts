@@ -1,6 +1,7 @@
 
 import API_URL from '../config/api';
 import { getAnonymousId } from '../utils/anonymousId';
+import { escolherAnuncio } from '../utils/escolherAnuncio';
 
 /** Edição de um episódio publicado, sem os painéis (services/revisaoEpisodioService.js `resumo`). */
 /** Resposta de DELETE /api/portal/episodios/:id e /series/:id. */
@@ -527,6 +528,18 @@ class ApiService {
     return this.request<any>(`/admin/royalties/report?period=${encodeURIComponent(period)}`);
   }
 
+  // Fase 7 B3: receita do AdSense do mês (centavos), informada pelo admin.
+  async setAdsenseRevenue(period: string, valorCents: number, observacao = '') {
+    return this.request<any>('/admin/royalties/adsense', {
+      method: 'PUT',
+      body: JSON.stringify({ period, valorCents, observacao })
+    });
+  }
+
+  async getAdsReport(period: string) {
+    return this.request<any>(`/admin/ads/relatorio?period=${encodeURIComponent(period)}`);
+  }
+
   async closeRoyaltyPeriod(period: string, poolFinal: number) {
     return this.request<any>('/admin/royalties/close', {
       method: 'POST',
@@ -559,7 +572,8 @@ class ApiService {
   async getRandomAd() {
     try {
       const ads = await this.request<any[]>('/content/ads');
-      if (ads.length > 0) return ads[Math.floor(Math.random() * ads.length)];
+      // Terceiros primeiro, promoção da Lorflux depois (Fase 7 B3).
+      return escolherAnuncio(ads);
     } catch (e) {
       // empty state
     }
@@ -756,11 +770,11 @@ class ApiService {
     return this.request<any[]>('/admin/ads');
   }
 
-  async createAd(data: { title: string; image_url: string; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
+  async createAd(data: { title: string; image_url: string; tipo?: 'terceiro' | 'promocao'; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
     return this.request<any>('/admin/ads', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateAd(id: string, data: Partial<{ title: string; image_url: string; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
+  async updateAd(id: string, data: Partial<{ title: string; image_url: string; tipo: 'terceiro' | 'promocao'; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
     return this.request<any>(`/admin/ads/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   }
 

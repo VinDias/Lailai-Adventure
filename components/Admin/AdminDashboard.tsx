@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import ImageWithFallback from '../ImageWithFallback';
 import RoyaltiesPanel from './RoyaltiesPanel';
+import AdsReport from './AdsReport';
 import AprovacoesPanel from './AprovacoesPanel';
 import CanaisPanel from './CanaisPanel';
 import CuradoriaPanel from './CuradoriaPanel';
@@ -236,7 +237,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const [loadingAds, setLoadingAds] = useState(false);
   const [showAdModal, setShowAdModal] = useState(false);
   const [editingAd, setEditingAd] = useState<any>(null);
-  const [adForm, setAdForm] = useState({ title: '', image_url: '', video_url: '', link_url: '', advertiser: '', startsAt: '', endsAt: '' });
+  const [adForm, setAdForm] = useState<{ title: string; image_url: string; video_url: string; link_url: string; advertiser: string; tipo: 'terceiro' | 'promocao'; startsAt: string; endsAt: string }>({ title: '', image_url: '', video_url: '', link_url: '', advertiser: '', tipo: 'terceiro', startsAt: '', endsAt: '' });
   const [savingAd, setSavingAd] = useState(false);
   const [adMsg, setAdMsg] = useState('');
 
@@ -714,7 +715,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const openNewAd = () => {
     cancelar('anuncio');
     setEditingAd(null);
-    setAdForm({ title: '', image_url: '', video_url: '', link_url: '', advertiser: '', startsAt: '', endsAt: '' });
+    setAdForm({ title: '', image_url: '', video_url: '', link_url: '', advertiser: '', tipo: 'terceiro', startsAt: '', endsAt: '' });
     setAdMsg('');
     setShowAdModal(true);
   };
@@ -725,6 +726,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     setAdForm({
       title: ad.title, image_url: ad.image_url, video_url: ad.video_url ?? '', link_url: ad.link_url ?? '',
       advertiser: ad.advertiser ?? '',
+      tipo: ad.tipo === 'promocao' ? 'promocao' : 'terceiro',
       startsAt: ad.startsAt ? ad.startsAt.slice(0, 10) : '',
       endsAt: ad.endsAt ? ad.endsAt.slice(0, 10) : ''
     });
@@ -1460,15 +1462,24 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
             {loadingAds ? (
               <div className="flex items-center justify-center h-40"><div className="w-8 h-8 border-4 border-rose-500/20 border-t-rose-500 rounded-full animate-spin" /></div>
             ) : (
+              <>
+              <p className="text-zinc-500 text-xs font-bold mb-4">
+                Ordem de exibição: Google AdSense (quando o ID do bloco está nas Configurações), depois anúncios de terceiros, depois a promoção das produções da Lorflux.
+              </p>
+              {(['terceiro', 'promocao'] as const).map(tipo => {
+                const lista = adsList.filter(a => (a.tipo === 'promocao' ? 'promocao' : 'terceiro') === tipo);
+                return (
+              <div key={tipo} className="mb-8">
+              <h3 className="text-[11px] font-black text-zinc-400 uppercase tracking-widest mb-3">{tipo === 'terceiro' ? 'Anúncios de terceiros' : 'Promoção das produções da Lorflux'}</h3>
               <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] overflow-hidden">
-                {adsList.length === 0 ? (
+                {lista.length === 0 ? (
                   <div className="p-16 text-center">
                     <p className="text-zinc-600 text-xs font-black uppercase tracking-widest">Nenhum anúncio cadastrado</p>
                     <p className="text-zinc-700 text-xs mt-2">Clique em "Novo Anúncio" para começar</p>
                   </div>
                 ) : (
                   <div className="divide-y divide-white/5">
-                    {adsList.map((ad) => {
+                    {lista.map((ad) => {
                       const id = ad._id || ad.id;
                       return (
                         <div key={id} className="flex items-center gap-5 p-5 hover:bg-white/5 transition-all">
@@ -1497,6 +1508,11 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                   </div>
                 )}
               </div>
+              </div>
+                );
+              })}
+              <AdsReport />
+              </>
             )}
           </div>
         )}
@@ -2246,6 +2262,18 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                 <p className="text-[10px] text-zinc-600 font-bold mt-1">Com vídeo, o anúncio de tela cheia toca o vídeo; a imagem é usada como capa e no banner do feed.</p>
               </div>
               <FormField label="URL de Destino (link)" value={adForm.link_url} onChange={v => setAdForm(f => ({ ...f, link_url: v }))} />
+              <div>
+                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">Tipo</label>
+                <select
+                  aria-label="Tipo de anúncio"
+                  value={adForm.tipo}
+                  onChange={e => setAdForm(f => ({ ...f, tipo: e.target.value as 'terceiro' | 'promocao' }))}
+                  className="w-full bg-black/5 dark:bg-white/5 border border-[var(--border-color)] rounded-2xl px-4 py-3 text-[var(--text-color)] text-sm font-bold outline-none focus:border-rose-500"
+                >
+                  <option value="terceiro">Anúncio de terceiros (anunciante paga)</option>
+                  <option value="promocao">Promoção das produções da Lorflux</option>
+                </select>
+              </div>
               <FormField label="Anunciante" value={adForm.advertiser} onChange={v => setAdForm(f => ({ ...f, advertiser: v }))} />
               <div className="grid grid-cols-2 gap-4">
                 <div>

@@ -59,6 +59,10 @@ Campanhas publicitárias próprias (interstitial + banner de feed).
 - `title`, `image_url` (obrigatória; capa/fallback), `video_url` (opcional — interstitial toca vídeo), `link_url`, `advertiser`
 - `isActive` + janela de veiculação `startsAt`/`endsAt` (endsAt inclusivo até o fim do dia)
 - Métricas: `impressions`, `clicks` (registradas pelo AdComponent/Ads via `/api/admin/ads/:id/impression|click`)
+- `tipo` (Fase 7 B3): `'terceiro'` (padrão; anunciante paga) ou `'promocao'` (divulgação das produções da Lorflux; não gera receita e fica fora da conta do CPM no pool). Ordem de veiculação no site: Google AdSense, terceiros, promoção (`utils/escolherAnuncio.ts`)
+
+### `AdsenseReceita.js`
+Fase 7 B3. Receita do Google AdSense de um mês (`period` único `YYYY-MM`, `valorCents` inteiro), informada pelo admin em `PUT /api/admin/royalties/adsense`. Entra no relatório de royalties como bloco próprio (60% autores / 40% Lorflux, `Setting adsense_author_share`), rateado entre canais pelos pontos do pool.
 
 ### `Favorite.js`
 Lista "Meus Favoritos" por conta — índice único composto (`userId`, `seriesId`).

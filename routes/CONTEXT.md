@@ -124,6 +124,7 @@ Montado em `/api/bunny`.
 
 ### `ads.js` — Anúncios
 - `GET /ads` — Lista anúncios ativos
+- `GET /relatorio?period=YYYY-MM` (Fase 7 B3) — impressões, cliques e CTR do mês, separados em `terceiros` e `promocao` (`services/adsReportService.js`)
 - `POST /ads` — Cria nova campanha (admin only)
 - Controle de ativação e agendamento
 
