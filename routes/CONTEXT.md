@@ -215,8 +215,12 @@ Montado em `/api/parental` (`server.js:270`). `router.use(verifyToken)` no topo 
 ### `donation.js` — Doações
 - `POST /donate` — Processa uma doação
 
-### `mobilePayment.js` — Pagamento Mobile
-- Integração com processador de pagamento alternativo para dispositivos móveis
+### `mobilePayment.js` — Assinatura pela Google Play (Fase 6, T5)
+Montado em `/api/mobile`. Conversa com a Play por `services/playBillingService.js`; comprovantes em `models/PlayPurchase.js` (índice único: um comprovante, uma conta).
+- `POST /verify-google` (login) — o app manda o `purchaseToken`; o servidor consulta a Play (`subscriptionsv2.get`), amarra o comprovante à conta, confirma a compra (sem isso o Google estorna em 3 dias) e liga o Premium até a data da Play. 502 se o Google não responde, 402 se a assinatura não dá acesso, 409 se o comprovante é de outra conta
+- `POST /notificacoes?s=<PLAY_RTDN_SECRET>` — avisos em tempo real da Play (Pub/Sub push). Reconsulta a Play a cada aviso e aplica o estado (renovação, cancelamento, carência, espera, pausa, revogação, vencimento); estorno (`voidedPurchaseNotification`) corta na hora. Desde 16/11/2026: comprovante desconhecido que o Google liga a uma compra anterior (`outOfAppPurchaseContext.expiredPurchaseToken` ou `linkedPurchaseToken`) é amarrado à mesma conta e confirmado (reassinatura pela Play Store); e o Premium não cai enquanto outra compra da Play da conta ainda dá acesso (reassinatura no app antes de vencer). 503 sem segredo configurado ou com o Google fora do ar (o Pub/Sub reentrega)
+- `POST /verify-apple` — legado, não existe app iOS
+- Testes: `tests/backend/playBilling.test.js` (peças) e `tests/backend/playCicloDaAssinatura.test.js` (ciclo inteiro com o simulador `tests/helpers/simuladorPlay.js`)
 
 ### `favorites.js` — Meus Favoritos
 Montado em `/api/favorites` (todas com `verifyToken`).

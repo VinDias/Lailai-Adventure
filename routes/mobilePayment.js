@@ -58,7 +58,7 @@ async function liberarPremium(userId, expiraEm) {
  * `prazoConcedido` é o `expiraEm` que estava gravado no registro ANTES da
  * sincronização — por isso quem chama tem de lê-lo antes de atualizar.
  */
-async function encerrarPremiumDaPlay(userId, { prazoDaPlay = null, prazoConcedido = null } = {}) {
+async function encerrarPremiumDaPlay(userId, { prazoDaPlay = null, prazoConcedido = null, purchaseToken = null } = {}) {
   const usuario = await User.findById(userId).select("isPremium premiumExpiresAt");
   if (!usuario) return false;
 
@@ -67,6 +67,20 @@ async function encerrarPremiumDaPlay(userId, { prazoDaPlay = null, prazoConcedid
   const limiteDaPlay = Math.max(emMs(prazoDaPlay), emMs(prazoConcedido));
 
   if (prazoAtual > limiteDaPlay && prazoAtual > Date.now()) return false;
+
+  // A outra fonte pode ser a PRÓPRIA Play: reassinar no app antes de vencer
+  // (ou trocar de plano) gera um token novo com a MESMA data, e o token
+  // antigo passa a responder EXPIRED. Um aviso atrasado do token antigo
+  // cortava o Premium de quem tinha acabado de reassinar (16/11/2026,
+  // tests/backend/playCicloDaAssinatura.test.js). Vale o que o registro de
+  // cada compra diz, que é atualizado a cada aviso dela.
+  const outraCompraDaPlay = await PlayPurchase.exists({
+    userId,
+    purchaseToken: { $ne: purchaseToken },
+    estado: { $in: [...play.ESTADOS_COM_ACESSO] },
+    expiraEm: { $gt: new Date() },
+  });
+  if (outraCompraDaPlay) return false;
 
   // `premiumExpiresAt` fica como está: quem decide o acesso é a flag
   // (utils/assinatura.js exige as duas coisas), e preservar a data ajuda a
@@ -108,6 +122,17 @@ async function vincular({ purchaseToken, assinatura, userId }) {
     }
     throw erro;
   }
+}
+
+/**
+ * Troca de plano e reassinatura no app antes de vencer: o token antigo deixa
+ * de valer quando nasce o novo (`linkedPurchaseToken`). Marcar o antigo
+ * evita que ele conte como "outra compra com acesso" em
+ * `encerrarPremiumDaPlay` enquanto nenhum aviso dele chega.
+ */
+async function marcarSubstituida(tokenAnterior, userId) {
+  if (!tokenAnterior) return;
+  await PlayPurchase.updateOne({ purchaseToken: tokenAnterior, userId }, { $set: { estado: "SUBSTITUIDA" } });
 }
 
 /**
@@ -169,6 +194,7 @@ router.post("/verify-google", verifyToken, async (req, res) => {
     },
   });
 
+  await marcarSubstituida(assinatura.tokenAnterior, req.user.id);
   await liberarPremium(req.user.id, assinatura.expiraEm);
   logger.info(`[Play] Premium liberado para userId ${req.user.id} até ${assinatura.expiraEm && assinatura.expiraEm.toISOString()}.`);
 
@@ -211,7 +237,7 @@ function segredoConfere(recebido, esperado) {
  */
 async function sincronizarComprovante(purchaseToken) {
   const registro = await PlayPurchase.findOne({ purchaseToken });
-  if (!registro) return { resultado: "desconhecido" };
+  if (!registro) return adotarCompraNova(purchaseToken);
 
   // Lido ANTES de qualquer atualização: é o prazo que esta compra havia
   // concedido, e `encerrarPremiumDaPlay` precisa dele para distinguir o
@@ -255,8 +281,59 @@ async function sincronizarComprovante(purchaseToken) {
   const encerrou = await encerrarPremiumDaPlay(registro.userId, {
     prazoDaPlay: assinatura.expiraEm,
     prazoConcedido,
+    purchaseToken,
   });
   return { resultado: encerrou ? "encerrado" : "mantido_por_outra_fonte" };
+}
+
+/**
+ * Aviso de um comprovante que o servidor nunca viu. Na maior parte das vezes
+ * é a compra feita no app cujo aviso chegou antes da validação (o app manda
+ * logo em seguida), ou compra de outro ambiente: nada a fazer.
+ *
+ * A exceção é a reassinatura feita FORA do app, pela Play Store: o app nunca
+ * vê esse token, então ninguém o confirmaria e o Google o estornaria em 3
+ * dias. O Google aponta a compra anterior (`tokenExpirado`, ou
+ * `tokenAnterior` na troca de plano), e é por ela que se acha a conta. A
+ * ligação vem da resposta do Google, nunca do corpo do aviso.
+ */
+async function adotarCompraNova(purchaseToken) {
+  let assinatura;
+  try {
+    assinatura = await play.consultarAssinatura(purchaseToken);
+  } catch (erro) {
+    // Aqui não dá para saber se é compra a confirmar: melhor o Pub/Sub
+    // reentregar do que perder o prazo de 3 dias.
+    logger.error("[Play] Aviso de comprovante desconhecido e a consulta falhou", erro && erro.message);
+    return { resultado: "falha_na_consulta" };
+  }
+
+  const tokenDaCompraAnterior = assinatura.tokenExpirado || assinatura.tokenAnterior;
+  const anterior = tokenDaCompraAnterior
+    ? await PlayPurchase.findOne({ purchaseToken: tokenDaCompraAnterior })
+    : null;
+  if (!anterior || !assinatura.ativa) return { resultado: "desconhecido" };
+
+  const vinculo = await vincular({
+    purchaseToken,
+    assinatura: { ...assinatura, tokenAnterior: tokenDaCompraAnterior },
+    userId: anterior.userId,
+  });
+  if (!vinculo.ok) return { resultado: "desconhecido" };
+
+  if (!assinatura.confirmada) {
+    try {
+      await play.confirmarCompra({ productId: assinatura.productId, purchaseToken });
+      await PlayPurchase.updateOne({ purchaseToken }, { $set: { confirmada: true } });
+    } catch (erro) {
+      logger.error(`[Play] Reassinatura ${resumoDoToken(purchaseToken)} sem confirmar — risco de estorno em 3 dias:`, erro && erro.message);
+    }
+  }
+
+  await marcarSubstituida(assinatura.tokenAnterior, anterior.userId);
+  await liberarPremium(anterior.userId, assinatura.expiraEm);
+  logger.info(`[Play] Reassinatura ${resumoDoToken(purchaseToken)} amarrada à conta da compra ${resumoDoToken(tokenDaCompraAnterior)}.`);
+  return { resultado: "liberado", expiraEm: assinatura.expiraEm };
 }
 
 /**
@@ -318,7 +395,7 @@ router.post("/notificacoes", async (req, res) => {
         // O dinheiro voltou: o prazo que esta compra concedeu deixa de valer
         // por inteiro, então ele entra como limite a derrubar — e não como
         // motivo para manter o acesso.
-        const encerrou = await encerrarPremiumDaPlay(registro.userId, { prazoConcedido: registro.expiraEm });
+        const encerrou = await encerrarPremiumDaPlay(registro.userId, { prazoConcedido: registro.expiraEm, purchaseToken: token });
         await PlayPurchase.updateOne({ purchaseToken: token }, { $set: { estado: "ESTORNADA" } });
         logger.warn(`[Play] Compra ${resumoDoToken(token)} estornada — Premium ${encerrou ? "encerrado" : "mantido por outra fonte"}.`);
       } else {

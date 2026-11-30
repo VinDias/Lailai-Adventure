@@ -533,6 +533,36 @@ Trocar a chave de upload de novo significa trocar uma linha em
 `scripts/verificarAssetLinks.js` e fazer deploy do site. O teste falha até que
 as duas coisas aconteçam.
 
+## 16/11/2026: dois furos da assinatura pela Play, achados pelo simulador
+
+Antes da primeira compra real, a rota de avisos da Play
+(`routes/mobilePayment.js`) ganhou um simulador do Google
+(`tests/helpers/simuladorPlay.js`) montado a partir da documentação do ciclo de
+vida da assinatura, e um teste do ciclo inteiro
+(`tests/backend/playCicloDaAssinatura.test.js`, 31 casos: compra, renovação,
+cancelamento, carência, espera, pausa, estorno, revogação, reassinatura). O
+simulador recusa evento fora de hora (carência antes do fim do mês pago, por
+exemplo), porque a primeira versão dele, sem essa trava, acusou um falso furo
+na conta em espera.
+
+Dois furos reais, os dois nunca vistos em produção (não houve compra ainda):
+
+- **Reassinar no app antes de vencer cortava o Premium.** A Play cria token
+  novo com a mesma data e o antigo passa a responder EXPIRED; um aviso atrasado
+  do antigo caía em `encerrarPremiumDaPlay`, que só conhecia o Stripe como
+  "outra fonte". Agora olha também as outras compras da Play da conta, e o token
+  antigo fica marcado `SUBSTITUIDA`. Testes: "aviso atrasado do token ANTIGO..."
+  e "o EXPIRED do token antigo também não corta".
+- **Reassinar pela Play Store depois de vencer era estornado em 3 dias.** O
+  token novo nunca passou pelo app; o aviso PURCHASED caía em "desconhecido" e
+  ninguém confirmava a compra. Agora a rota segue
+  `outOfAppPurchaseContext.expiredPurchaseToken` (ou `linkedPurchaseToken`) até a
+  conta, amarra, confirma e libera. Testes: bloco "reassinatura pela Play
+  Store depois de vencer".
+
+Prova da falha feita em cópias no scratchpad, uma por conserto: sem o primeiro,
+2 testes falham; sem o segundo, 4.
+
 ## O que este levantamento achou
 
 **O vício do teste que confere o próprio mock.** O `43e7694` (token do Bunny)

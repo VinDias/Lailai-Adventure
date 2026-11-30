@@ -22,3 +22,7 @@ memory/
 # chave de upload do TWA e certificados (nunca no repositorio)
 *.pem
 chaves-twa/
+
+# Estado do projeto e conversas com o cliente: nunca no repositorio (regra de 11/11/2026)
+ESTADO.md
+docs/whatsapp/
