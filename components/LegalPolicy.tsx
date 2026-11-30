@@ -7,14 +7,11 @@ interface LegalPolicyProps {
 }
 
 const DPO_EMAIL = 'contato@lorflux.com';
-const LAST_UPDATE = '23 de maio de 2026';
+const LAST_UPDATE = '30 de novembro de 2026';
 
-// TODO(fase7-C5, Bilhete de Cinema): falta a clausula do bilhete nos Termos de
-// Uso (abaixo, aba 'terms'). O texto juridico e do cliente e depende da
-// decisao sobre os 7 dias de desistencia (estorno tira o acesso sozinho ou
-// caso a caso). Deve dizer: compra avulsa so de obra fechada; acesso enquanto
-// a obra estiver no catalogo; aviso de 15 dias antes de obra licenciada sair;
-// obra Lorflux Original nao sai; reembolso. Atualizar LAST_UPDATE junto.
+// Fase 7, C5: a clausula 6 dos Termos (Bilhete de Cinema) foi escrita em
+// 30/11/2026 a partir do combinado com o cliente. O texto juridico deve ser
+// revisado pelo Vin antes de ir ao ar; mudou o texto, mude LAST_UPDATE.
 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="mb-6">
@@ -129,10 +126,16 @@ const LegalPolicy: React.FC<LegalPolicyProps> = ({ open, onClose, initialTab = '
             <Section title="5. Assinatura premium">
               <p>Assinaturas são processadas pela Stripe e renovadas conforme o ciclo contratado. Você pode cancelar a qualquer momento; o acesso permanece até o fim do período pago.</p>
             </Section>
-            <Section title="6. Encerramento">
+            <Section title="6. Bilhete de Cinema">
+              <p>O Bilhete de Cinema é a compra avulsa de uma obra fechada (que já terminou), feita só no site, com pagamento único pela Stripe. Quem já tem assinatura ativa não precisa comprá-lo.</p>
+              <p>O bilhete dá acesso à obra enquanto ela estiver no catálogo da Lorflux. Não é uma compra definitiva do conteúdo: se a obra sair do catálogo, o acesso termina.</p>
+              <p>As obras licenciadas de terceiros podem sair do catálogo quando a licença acabar. Se você tem o bilhete de uma obra licenciada, avisamos por e-mail com 15 dias de antecedência. As obras Lorflux Original não saem do catálogo.</p>
+              <p>Você pode desistir da compra em até 7 dias corridos, contados da data do pagamento, mesmo que já tenha lido ou assistido. Para isso, escreva para <a className="text-rose-400 underline" href={`mailto:${DPO_EMAIL}`}>{DPO_EMAIL}</a>. O valor é devolvido pelo mesmo meio de pagamento e, assim que o estorno é feito, o acesso àquela compra é bloqueado automaticamente. Depois dos 7 dias não há devolução do valor.</p>
+            </Section>
+            <Section title="7. Encerramento">
               <p>Podemos suspender contas que violem estes Termos. Você pode encerrar sua conta a qualquer momento em Conta &gt; Privacidade.</p>
             </Section>
-            <Section title="7. Contato">
+            <Section title="8. Contato">
               <p>Dúvidas: <a className="text-rose-400 underline" href={`mailto:${DPO_EMAIL}`}>{DPO_EMAIL}</a>.</p>
             </Section>
           </>

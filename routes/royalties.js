@@ -41,6 +41,7 @@ router.get('/report', async (req, res) => {
       totalAutorCents: bs.totalAutorCents,
       totalPlataformaCents: bs.totalPlataformaCents,
       totalCompras: bs.totalCompras,
+      estornos: bs.estornos,
     };
     const closed = await RoyaltyPeriod.findOne({ period: req.query.period }).lean();
     res.json({ period: req.query.period, ...report, superReader, bilhete, adsense, closedPeriod: closed || null });
@@ -197,6 +198,7 @@ router.get('/export.csv', async (req, res) => {
       lines.push(`${nome};${c.compras};${(c.autorCents / 100).toFixed(2)};${(c.plataformaCents / 100).toFixed(2)}`);
     }
     lines.push(`TOTAL;${bs.totalCompras};${(bs.totalAutorCents / 100).toFixed(2)};${(bs.totalPlataformaCents / 100).toFixed(2)}`);
+    lines.push(`Estornos do mes;${bs.estornos.quantidade};autor ${(bs.estornos.autorCents / 100).toFixed(2)};de meses anteriores ${bs.estornos.deMesAnterior.quantidade} (autor ${(bs.estornos.deMesAnterior.autorCents / 100).toFixed(2)})`);
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="royalties-${req.query.period}.csv"`);

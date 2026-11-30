@@ -20,13 +20,13 @@
  * - Pagamento: Stripe Checkout `mode: 'payment'`, só em BRL. O bilhete só é
  *   gravado no webhook (`registrarCompra`), nunca ao criar a sessão.
  *
- * PONTO DE EXTENSÃO, decisão do cliente pendente: estorno nos 7 dias de
- * desistência. `revogarBilhete` já tira o acesso e conserta o relatório, mas
- * NINGUÉM a chama hoje: o webhook não trata `charge.refunded`. Quando o
- * cliente decidir "o estorno tira o acesso sozinho", é ligar este gancho no
- * webhook (e habilitar o evento no painel do Stripe, como aconteceu com o
- * `invoice.paid`, REGRESSOES.md 22/10/2026). Se for caso a caso, o admin
- * resolve no painel do Stripe e esta função é chamada à mão.
+ * ESTORNO AUTOMÁTICO (decisão do cliente em 30/11/2026): quando o estorno é
+ * feito no painel do Stripe, o webhook `charge.refunded` chama
+ * `revogarPorEstorno`, que bloqueia o acesso daquela compra sozinho e a tira do
+ * repasse. Só o estorno TOTAL revoga (estorno parcial é gesto comercial e o
+ * acesso fica). O evento precisa estar habilitado no endpoint do Stripe
+ * (scripts/verificarWebhookStripe.js confere), como aconteceu com o
+ * `invoice.paid` (REGRESSOES.md 22/10/2026).
  */
 const mongoose = require('mongoose');
 const Series = require('../models/Series');
@@ -226,7 +226,7 @@ async function registrarCompra(session) {
 }
 
 /**
- * GANCHO DO ESTORNO (ver o topo do arquivo). Tira o acesso do bilhete e o tira
+ * Núcleo do estorno (ver o topo do arquivo). Tira o acesso do bilhete e o tira
  * do repasse (`status: 'revogado'` fica fora da soma do relatório). Idempotente.
  * Procura por sessão do Stripe ou pelo payment_intent. Devolve o bilhete, ou
  * null se não existe.
@@ -239,6 +239,33 @@ async function revogarBilhete({ stripeSessionId, stripePaymentIntentId, motivo =
     { $set: { status: 'revogado', revogadoEm: new Date(), motivoRevogacao: String(motivo).slice(0, 200) } },
     { new: true },
   ).then(async (revogado) => revogado || BilheteCinema.findOne(filtro));
+}
+
+/**
+ * Trata o objeto `charge` de um evento `charge.refunded` do Stripe.
+ * Devolve { acao, bilhete }:
+ * - 'revogado': estorno total de um bilhete ativo; acesso bloqueado agora.
+ * - 'ja_revogado': reenvio do mesmo evento (ou outro estorno do mesmo pagamento); nada muda.
+ * - 'parcial': estorno parcial; o acesso fica.
+ * - 'sem_bilhete': a cobrança não é de um bilhete (Premium, Super Reader, outra).
+ * - 'bilhete_ainda_nao_gravado': a cobrança é de bilhete (metadata) mas o
+ *   `checkout.session.completed` ainda não chegou; quem chama responde 500 para
+ *   o Stripe reenviar depois, senão o bilhete nasceria ativo já estornado.
+ */
+async function revogarPorEstorno(charge) {
+  const pi = typeof charge?.payment_intent === 'string' ? charge.payment_intent : (charge?.payment_intent?.id ?? null);
+  if (!pi) return { acao: 'sem_bilhete', bilhete: null };
+
+  const existente = await BilheteCinema.findOne({ stripePaymentIntentId: pi });
+  if (!existente) {
+    return { acao: charge.metadata?.tipo === 'bilhete_cinema' ? 'bilhete_ainda_nao_gravado' : 'sem_bilhete', bilhete: null };
+  }
+  const total = charge.refunded === true || (Number.isFinite(charge.amount) && charge.amount > 0 && charge.amount_refunded >= charge.amount);
+  if (!total) return { acao: 'parcial', bilhete: existente };
+  if (existente.status === 'revogado') return { acao: 'ja_revogado', bilhete: existente };
+
+  const bilhete = await revogarBilhete({ stripePaymentIntentId: pi, motivo: `estorno no Stripe (${charge.id || 'charge'})` });
+  return { acao: 'revogado', bilhete };
 }
 
 // ─── saída do catálogo: aviso de 15 dias ───────────────────────────────────
@@ -332,6 +359,7 @@ module.exports = {
   criarSessaoDeCompra,
   registrarCompra,
   revogarBilhete,
+  revogarPorEstorno,
   avisarSaidasProximas,
   iniciarAvisoDeSaida,
   bilhetesDoUsuario,

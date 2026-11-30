@@ -306,6 +306,6 @@ Montada em `/api/bilhete`. Rotas finas por cima de `services/bilheteService.js`.
 
 - `POST /create-session { seriesId }` → `{ url }` do checkout do Stripe (`mode: 'payment'`, BRL). Recusas com mensagem: 400 obra em andamento / sem preço / sem capítulo pago, 404 obra fora do catálogo ou invisível pelo filtro parental, 409 já tem o bilhete ou já assina.
 - `GET /me` → bilhetes ativos, com `noCatalogo`, `saiDoCatalogoEm` e `avisoDeSaida` (true nos 15 dias antes da saída).
-- O bilhete só nasce no webhook (`routes/payment.js`, `metadata.tipo === 'bilhete_cinema'`, idempotente por sessão). `charge.refunded` NÃO é tratado (decisão do cliente pendente; gancho: `bilheteService.revogarBilhete`).
+- O bilhete só nasce no webhook (`routes/payment.js`, `metadata.tipo === 'bilhete_cinema'`, idempotente por sessão). O estorno é automático: `charge.refunded` (evento a habilitar no endpoint do Stripe; `scripts/verificarWebhookStripe.js` confere) chama `bilheteService.revogarPorEstorno`. Só estorno TOTAL revoga; parcial mantém o acesso; reenvio não muda nada; se o estorno chegar antes do bilhete ser gravado responde 500 para o Stripe reenviar.
 - `PUT /api/content/series/:id` (admin) aceita `isFechada`, `bilhetePrecoCents`, `isOriginal` e `licencaAte`, validados juntos por `bilheteService.validarEdicaoDaObra`. O portal do autor NÃO tem esses campos.
 - `GET /api/admin/royalties/report` ganhou `bilhete` (80% ao autor por canal, sem o revogado) e o CSV ganhou o bloco "Bilhete de Cinema".

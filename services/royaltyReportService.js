@@ -238,8 +238,23 @@ async function buildBilheteSummary(period) {
     autorCents: c.autorCents,
     plataformaCents: c.plataformaCents,
   }));
+  // Estornos feitos NESTE mês (data do estorno, não da compra). O bilhete
+  // estornado já saiu da soma acima; quando a compra é de um mês anterior, o
+  // relatório daquele mês também mudou, e este bloco avisa que o repasse já
+  // fechado ou pago dele precisa de desconto.
+  const faixa = parsePeriod(period);
+  const estornados = faixa ? await BilheteCinema.find({
+    status: 'revogado', revogadoEm: { $gte: faixa.start, $lt: faixa.end },
+  }).select('period authorShareCents').lean() : [];
+  const deMesAnterior = estornados.filter(b => b.period !== period);
+  const estornos = {
+    quantidade: estornados.length,
+    autorCents: estornados.reduce((s, b) => s + b.authorShareCents, 0),
+    deMesAnterior: { quantidade: deMesAnterior.length, autorCents: deMesAnterior.reduce((s, b) => s + b.authorShareCents, 0) },
+  };
   return {
     porCanal,
+    estornos,
     totalCompras: porCanal.reduce((s, c) => s + c.compras, 0),
     totalAutorCents: porCanal.reduce((s, c) => s + c.autorCents, 0),
     totalPlataformaCents: porCanal.reduce((s, c) => s + c.plataformaCents, 0),

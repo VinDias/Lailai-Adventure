@@ -384,6 +384,12 @@ const RoyaltiesPanel: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            {(report.bilhete?.estornos?.quantidade ?? 0) > 0 && (
+              <p data-testid="bilhete-estornos" className="text-amber-500 text-xs font-bold mt-3">
+                Estornos feitos neste mês: {report.bilhete.estornos.quantidade} ({brlCents(report.bilhete.estornos.autorCents)} do autor saiu do repasse).
+                {report.bilhete.estornos.deMesAnterior.quantidade > 0 && ` Destes, ${report.bilhete.estornos.deMesAnterior.quantidade} são de compras de meses anteriores (${brlCents(report.bilhete.estornos.deMesAnterior.autorCents)}): o repasse daquele mês já fechado precisa de desconto.`}
+              </p>
+            )}
           </div>
 
           {/* Integridade + histórico */}

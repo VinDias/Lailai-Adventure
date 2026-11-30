@@ -136,4 +136,4 @@ O `WebtoonReader` entra em tela cheia no celular (`hooks/useTelaCheiaNaLeitura.t
 
 - `ConteudoBloqueado.tsx`: para quem tem conta e não assina, mostra "Comprar o bilhete desta obra" quando o 403 (ou a obra da lista, `utils/videoDoEpisodio.ts::ofertaDeBilhete`) traz `obra.bilhete`. O clique chama `api.criarSessaoBilhete` e vai ao checkout do Stripe.
 - `SeloOriginal.tsx` (selo nas listas e no detalhe de HQCine, VFilm e HiQua), `BilheteThanks.tsx` (volta de `?bilhete=success`, `utils/bilheteReturn.ts`), campos do bilhete no editar obra do `Admin/AdminDashboard.tsx` (`utils/bilheteForm.ts`) e bloco do repasse no `Admin/RoyaltiesPanel.tsx`.
-- `LegalPolicy.tsx`: marcador `TODO(fase7-C5)` para a cláusula do bilhete nos Termos de Uso.
+- `LegalPolicy.tsx`: Termos de Uso com a cláusula 6 do Bilhete de Cinema (Fase 7 C5, escrita em 30/11/2026; o texto jurídico deve ser revisado pelo cliente).

@@ -170,8 +170,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
       // sessão mode: 'payment' criada por bilheteService.criarSessaoDeCompra.
       // Mesmo tratamento do Super Reader: trata ANTES do caminho Premium e
       // retorna; o upsert por stripeSessionId absorve o reenvio do Stripe.
-      // Estorno (`charge.refunded`) NÃO é tratado aqui: decisão do cliente
-      // pendente (bilheteService.revogarBilhete é o gancho).
+      // O estorno do bilhete é tratado mais abaixo, em `charge.refunded`.
       if (session.metadata?.tipo === 'bilhete_cinema') {
         if (session.payment_status && session.payment_status !== 'paid') {
           logger.warn(`[Bilhete] Sessão ${session.id} com payment_status=${session.payment_status} — não registrada (aguardando pagamento).`);
@@ -240,6 +239,24 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
       if (assinaturaId && !user.stripeSubscriptionId) user.stripeSubscriptionId = assinaturaId;
       await user.save();
       logger.info(`[Webhook] Assinatura renovada até ${user.premiumExpiresAt.toISOString()} para: ${maskEmail(user.email)}`);
+    }
+
+    // Estorno feito no painel do Stripe (Fase 7, frente C): se for o pagamento
+    // de um Bilhete de Cinema e o estorno for total, o acesso daquela compra é
+    // bloqueado sozinho e ela sai do repasse. Idempotente (reenvio não muda
+    // nada) e só chega aqui com assinatura conferida. Cobrança que não é de
+    // bilhete (Premium, Super Reader) passa direto.
+    if (event.type === 'charge.refunded') {
+      const resultado = await bilheteService.revogarPorEstorno(event.data.object);
+      if (resultado.acao === 'revogado') {
+        logger.info(`[Bilhete] Estorno recebido: bilhete ${resultado.bilhete._id} revogado.`);
+      } else if (resultado.acao === 'bilhete_ainda_nao_gravado') {
+        // Responde erro de propósito: o Stripe reenvia, e na volta o bilhete já existe.
+        logger.warn('[Bilhete] charge.refunded antes do checkout.session.completed; o Stripe vai reenviar.');
+        return res.status(500).json({ error: 'Bilhete ainda não registrado; tente de novo.' });
+      } else if (resultado.acao === 'parcial') {
+        logger.info(`[Bilhete] Estorno parcial do bilhete ${resultado.bilhete._id}: acesso mantido.`);
+      }
     }
 
     if (event.type === 'customer.subscription.deleted') {

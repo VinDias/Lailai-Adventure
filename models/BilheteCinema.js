@@ -9,9 +9,8 @@ const mongoose = require('mongoose');
  * É um bilhete, não uma posse: o acesso vale enquanto a obra estiver no
  * catálogo (a porta de autorização já exige a obra publicada antes de olhar o
  * bilhete, utils/autorizacaoConteudo.js). `status: 'revogado'` tira o acesso
- * mesmo com a obra no ar; é o PONTO DE EXTENSÃO do estorno (a decisão do
- * cliente sobre os 7 dias de desistência ainda não foi tomada): hoje ninguém
- * revoga sozinho, ver services/bilheteService.js `revogarBilhete`.
+ * mesmo com a obra no ar. É o que o estorno automático faz: `charge.refunded` no
+ * webhook do Stripe chama services/bilheteService.js `revogarPorEstorno`.
  *
  * A divisão 80/20 é calculada e CONGELADA aqui, como no Super Reader.
  */

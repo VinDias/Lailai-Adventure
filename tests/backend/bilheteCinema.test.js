@@ -548,15 +548,11 @@ describe('C4: repasse de 80% ao autor', () => {
   });
 });
 
-describe('gancho do estorno (decisão do cliente pendente)', () => {
-  it('revogar tira o acesso e é idempotente; sem chamar o gancho, nada revoga sozinho', async () => {
+describe('estorno: revogação do bilhete', () => {
+  it('revogar tira o acesso e é idempotente', async () => {
     const { serie, ep } = await criarObra();
     const leitor = await criarLeitor();
     const b = await comprar(serie, leitor);
-
-    // O webhook de estorno do Stripe NÃO revoga hoje: a decisão é do cliente.
-    const estorno = { id: 'evt_refund_1', type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: b.stripePaymentIntentId } } };
-    expect((await enviarWebhook(estorno)).status).toBe(200);
     expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
 
     const r1 = await bilhete.revogarBilhete({ stripePaymentIntentId: b.stripePaymentIntentId, motivo: 'estorno 7 dias' });
@@ -576,6 +572,132 @@ describe('gancho do estorno (decisão do cliente pendente)', () => {
     await bilhete.revogarBilhete({ stripeSessionId: b.stripeSessionId });
     const r = await com(request(app).post('/api/bilhete/create-session'), leitor.token).send({ seriesId: String(serie._id) });
     expect(r.status).toBe(200);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe('C7: estorno automático pelo webhook (charge.refunded)', () => {
+  const periodoAtual = () => { const d = new Date(); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+  let seq = 0;
+  const estorno = (b, extra = {}, evId = `evt_refund_${++seq}`) => ({
+    id: evId, type: 'charge.refunded',
+    data: { object: { id: `ch_${evId}`, payment_intent: b.stripePaymentIntentId, amount: 650, amount_refunded: 650, refunded: true, ...extra } },
+  });
+
+  it('estorno total no painel do Stripe bloqueia o acesso daquela compra sozinho', async () => {
+    const { serie, ep } = await criarObra();
+    const leitor = await criarLeitor();
+    const b = await comprar(serie, leitor);
+    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
+
+    const r = await enviarWebhook(estorno(b));
+    expect(r.status).toBe(200);
+    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(403);
+    const depois = await BilheteCinema.findById(b._id).lean();
+    expect(depois.status).toBe('revogado');
+    expect(depois.revogadoEm).toBeTruthy();
+    expect(depois.motivoRevogacao).toMatch(/estorno no Stripe/);
+  });
+
+  it('reenvio do mesmo evento não muda nada (motivo e data ficam os do primeiro)', async () => {
+    const { serie } = await criarObra();
+    const leitor = await criarLeitor();
+    const b = await comprar(serie, leitor);
+    const ev = estorno(b);
+    expect((await enviarWebhook(ev)).status).toBe(200);
+    const primeira = await BilheteCinema.findById(b._id).lean();
+    expect((await enviarWebhook(ev)).status).toBe(200);
+    expect((await enviarWebhook(estorno(b))).status).toBe(200); // outro evento do mesmo pagamento
+    const depois = await BilheteCinema.findById(b._id).lean();
+    expect(depois.status).toBe('revogado');
+    expect(String(depois.revogadoEm)).toBe(String(primeira.revogadoEm));
+    expect(depois.motivoRevogacao).toBe(primeira.motivoRevogacao);
+    expect(await BilheteCinema.countDocuments({ stripePaymentIntentId: b.stripePaymentIntentId })).toBe(1);
+  });
+
+  it('só vale com assinatura do Stripe: evento sem assinatura válida é 400 e nada é revogado', async () => {
+    const { serie, ep } = await criarObra();
+    const leitor = await criarLeitor();
+    const b = await comprar(serie, leitor);
+    expect((await enviarWebhook(estorno(b), { assinar: false })).status).toBe(400);
+    expect((await BilheteCinema.findById(b._id).lean()).status).toBe('ativo');
+    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
+  });
+
+  it('estorno PARCIAL não tira o acesso (gesto comercial)', async () => {
+    const { serie, ep } = await criarObra();
+    const leitor = await criarLeitor();
+    const b = await comprar(serie, leitor);
+    const r = await enviarWebhook(estorno(b, { amount_refunded: 200, refunded: false }));
+    expect(r.status).toBe(200);
+    expect((await BilheteCinema.findById(b._id).lean()).status).toBe('ativo');
+    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
+  });
+
+  it('estornos parciais que somam o total (amount_refunded = amount) revogam', async () => {
+    const { serie } = await criarObra();
+    const leitor = await criarLeitor();
+    const b = await comprar(serie, leitor);
+    await enviarWebhook(estorno(b, { amount_refunded: 650, refunded: false }));
+    expect((await BilheteCinema.findById(b._id).lean()).status).toBe('revogado');
+  });
+
+  it('estorno só atinge a compra estornada: outra pessoa, mesma obra, segue com acesso', async () => {
+    const { serie, ep } = await criarObra();
+    const a = await criarLeitor();
+    const c = await criarLeitor();
+    const ba = await comprar(serie, a);
+    await comprar(serie, c);
+    await enviarWebhook(estorno(ba));
+    expect((await abrirEpisodio(ep, a.token)).status).toBe(403);
+    expect((await abrirEpisodio(ep, c.token)).status).toBe(200);
+  });
+
+  it('cobrança que não é de bilhete (Premium, Super Reader) é ignorada com 200', async () => {
+    const ev = { id: 'evt_outro', type: 'charge.refunded', data: { object: { id: 'ch_outro', payment_intent: 'pi_que_nao_e_bilhete', amount: 1000, amount_refunded: 1000, refunded: true, metadata: { tipo: 'super_reader' } } } };
+    expect((await enviarWebhook(ev)).status).toBe(200);
+    const semPi = { id: 'evt_sem_pi', type: 'charge.refunded', data: { object: { id: 'ch_x', amount: 1, amount_refunded: 1, refunded: true } } };
+    expect((await enviarWebhook(semPi)).status).toBe(200);
+  });
+
+  it('estorno que chega antes do bilhete ser gravado: erro para o Stripe reenviar, e na volta revoga', async () => {
+    const { serie, ep } = await criarObra();
+    const leitor = await criarLeitor();
+    const sessao = eventoPago(serie, leitor);
+    const pi = sessao.data.object.payment_intent;
+    const cedo = { id: 'evt_cedo', type: 'charge.refunded', data: { object: { id: 'ch_cedo', payment_intent: pi, amount: 650, amount_refunded: 650, refunded: true, metadata: { tipo: 'bilhete_cinema' } } } };
+    expect((await enviarWebhook(cedo)).status).toBe(500);
+    expect((await enviarWebhook(sessao)).status).toBe(200); // a compra chega
+    expect((await enviarWebhook(cedo)).status).toBe(200);   // o Stripe reenvia o estorno
+    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(403);
+  });
+
+  it('o repasse daquele bilhete sai do relatório e o estorno do mês aparece', async () => {
+    const { serie, canal } = await criarObra();
+    const leitor = await criarLeitor();
+    const b = await comprar(serie, leitor);
+    const relatorio = async () => (await com(request(app).get(`/api/admin/royalties/report?period=${periodoAtual()}`), admin())).body.bilhete;
+    const antes = (await relatorio()).porCanal.find(c => String(c.channelId) === String(canal._id));
+    expect(antes).toMatchObject({ compras: 1, autorCents: 520 });
+
+    await enviarWebhook(estorno(b));
+    const depois = await relatorio();
+    expect(depois.porCanal.find(c => String(c.channelId) === String(canal._id))).toBeUndefined();
+    expect(depois.estornos.quantidade).toBeGreaterThanOrEqual(1);
+    expect(depois.estornos.autorCents).toBeGreaterThanOrEqual(520);
+    expect(depois.estornos.deMesAnterior.quantidade).toBe(0);
+  });
+
+  it('estorno de compra de mês anterior vai para "de meses anteriores" (repasse daquele mês precisa de desconto)', async () => {
+    const { serie } = await criarObra();
+    const leitor = await criarLeitor();
+    const b = await comprar(serie, leitor);
+    const baseline = (await com(request(app).get(`/api/admin/royalties/report?period=${periodoAtual()}`), admin())).body.bilhete.estornos.deMesAnterior;
+    await BilheteCinema.updateOne({ _id: b._id }, { $set: { period: '2020-01' } });
+    await enviarWebhook(estorno(b));
+    const r = (await com(request(app).get(`/api/admin/royalties/report?period=${periodoAtual()}`), admin())).body.bilhete.estornos.deMesAnterior;
+    expect(r.quantidade).toBe(baseline.quantidade + 1);
+    expect(r.autorCents).toBe(baseline.autorCents + 520);
   });
 });
 
