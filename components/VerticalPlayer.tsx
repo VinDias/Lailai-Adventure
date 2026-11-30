@@ -443,7 +443,7 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
     >
       <video
         ref={videoRef}
-        className="w-full h-full object-contain"
+        className="player-video w-full h-full object-contain"
         playsInline
         onClick={() => { revealControls(); togglePlay(); }}
       >
