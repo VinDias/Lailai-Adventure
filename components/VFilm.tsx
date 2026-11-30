@@ -10,6 +10,7 @@ import ProgressBar from './ProgressBar';
 import { isPremiumActive } from '../utils/premium';
 import { useT, useI18n } from '../contexts/I18nContext';
 import { capaDaObra, capaDoEpisodio } from '../utils/capaPorIdioma';
+import SeloOriginal from './SeloOriginal';
 import { localizeSeries } from '../i18n/localizeContent';
 import SuperReaderButton from './SuperReaderButton';
 import SinalizarButton from './SinalizarButton';
@@ -230,6 +231,7 @@ const VFilm: React.FC<VFilmProps> = ({ user, onOpen, focusSeriesId, onFocusConsu
               <div key={s._id} onClick={() => handleOpenSeries(s)} className="group cursor-pointer">
                 <div className="aspect-[9/16] bg-black rounded-[2.5rem] overflow-hidden relative ring-1 ring-white/5 transition-all group-hover:scale-[0.98] group-hover:ring-rose-500/50">
                   <ImageWithFallback src={capaDaObra(s, lang)} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-700" alt={s.title} />
+                  {s.isOriginal && <SeloOriginal className="absolute top-5 left-5" />}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-transparent" />
                   <div className="absolute bottom-6 left-6 right-6">
                      <h3 className="text-lg font-black text-white leading-tight">{s.title}</h3>
@@ -253,6 +255,7 @@ const VFilm: React.FC<VFilmProps> = ({ user, onOpen, focusSeriesId, onFocusConsu
                  <ImageWithFallback src={capaDaObra(selectedSeries, lang)} className="w-64 aspect-[9/16] rounded-[2.5rem] object-cover shadow-2xl" alt={selectedSeries.title} />
                  <div className="flex-1">
                     <h2 className="text-6xl font-black text-white mb-6 tracking-tighter">{selectedSeries.title}</h2>
+                    {selectedSeries.isOriginal && <div className="mb-4"><SeloOriginal /></div>}
                     {channelInfo && (
                       <button
                         type="button"

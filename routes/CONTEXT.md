@@ -297,3 +297,15 @@ Montada em `/api/midia-idioma` (`server.js`). Legenda e capa por idioma (`pt|en|
 - `PUT|DELETE /episodios/:id/legendas/:idioma` (multipart `arquivo`, `.srt` ou `.vtt`; o servidor grava WebVTT), `PUT|DELETE /episodios/:id/capa/:idioma` e `PUT|DELETE /obras/:id/capa/:idioma` (JPEG/PNG até 5 MB). Admin mexe em qualquer um; o dono do canal só em rascunho NÃO enviado (403 no ar ou em análise; 404 para quem não é dono).
 - `GET /episodios/:id/legendas/:idioma`: o texto WebVTT para o player, com a MESMA porta de acesso do vídeo (`autorizarConteudo`; pago sem direito = 403 com o código do convite). Existe porque o `<track>` não manda o token e o CDN do Bunny pode não mandar CORS; o player lê aqui e entrega ao `<track>` como Blob.
 - `Episode.subtitles`, `Episode.thumbnailByLang` e `Series.coverByLang` só são gravados por este serviço (os `PUT` genéricos ignoram: não estão em `SERIES_FIELDS`/`EPISODE_FIELDS`). `thumbnailByLang` entra na vitrine do episódio bloqueado (`CAMPOS_DE_VITRINE`); `subtitles` NÃO.
+
+---
+
+## `bilhete.js` (Fase 7, frente C: Bilhete de Cinema)
+
+Montada em `/api/bilhete`. Rotas finas por cima de `services/bilheteService.js`. O usuário vem sempre do token.
+
+- `POST /create-session { seriesId }` → `{ url }` do checkout do Stripe (`mode: 'payment'`, BRL). Recusas com mensagem: 400 obra em andamento / sem preço / sem capítulo pago, 404 obra fora do catálogo ou invisível pelo filtro parental, 409 já tem o bilhete ou já assina.
+- `GET /me` → bilhetes ativos, com `noCatalogo`, `saiDoCatalogoEm` e `avisoDeSaida` (true nos 15 dias antes da saída).
+- O bilhete só nasce no webhook (`routes/payment.js`, `metadata.tipo === 'bilhete_cinema'`, idempotente por sessão). `charge.refunded` NÃO é tratado (decisão do cliente pendente; gancho: `bilheteService.revogarBilhete`).
+- `PUT /api/content/series/:id` (admin) aceita `isFechada`, `bilhetePrecoCents`, `isOriginal` e `licencaAte`, validados juntos por `bilheteService.validarEdicaoDaObra`. O portal do autor NÃO tem esses campos.
+- `GET /api/admin/royalties/report` ganhou `bilhete` (80% ao autor por canal, sem o revogado) e o CSV ganhou o bloco "Bilhete de Cinema".

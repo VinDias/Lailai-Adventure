@@ -19,6 +19,7 @@ import CuradoriaPanel from './CuradoriaPanel';
 import EnvioPastaEpisodio from '../EnvioEpisodio/EnvioPastaEpisodio';
 import GradePaineis from '../EnvioEpisodio/GradePaineis';
 import MidiaPorIdioma from '../MidiaPorIdioma';
+import { precoParaCents, centsParaPreco, diaParaIso, isoParaDia } from '../../utils/bilheteForm';
 // Fonte ÚNICA dos 19 slugs do vocabulário fechado de tags (Fase 5 Bloco 2) —
 // o TagsChipInput (admin/fila) importa o MESMO JSON que o backend
 // (utils/tagsVocabulario.js), nunca uma lista duplicada (spec, "O
@@ -121,6 +122,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     title: '', genre: '', description: '', isPremium: false, channelId: '',
     releaseDay: null as number | null, tags: [] as string[],
     content_rating: '' as '' | 'kids' | 'teen' | 'young',
+    // Bilhete de Cinema (Fase 7, frente C): preço em reais e data como texto.
+    isFechada: false, bilhetePreco: '', isOriginal: false, licencaAte: '',
   });
   const [savingSeries, setSavingSeries] = useState(false);
   const [editSeriesMsg, setEditSeriesMsg] = useState('');
@@ -143,6 +146,10 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
       releaseDay: item.releaseDay === undefined ? null : item.releaseDay,
       tags: Array.isArray(item.tags) ? item.tags : [],
       content_rating: item.content_rating ?? '',
+      isFechada: Boolean(item.isFechada),
+      bilhetePreco: centsParaPreco(item.bilhetePrecoCents),
+      isOriginal: Boolean(item.isOriginal),
+      licencaAte: isoParaDia(item.licencaAte),
     });
     setEditSeriesMsg('');
     api.listChannels().then(setChannels).catch(() => setChannels([]));
@@ -151,11 +158,20 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const handleSaveSeriesEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSeries) return;
+    const precoCents = precoParaCents(editSeriesForm.bilhetePreco);
+    if (Number.isNaN(precoCents)) {
+      setEditSeriesMsg('Erro: o preço do bilhete deve ser um valor como 6,50.');
+      return;
+    }
     setSavingSeries(true);
     setEditSeriesMsg('');
     try {
       const id = editingSeries._id || editingSeries.id;
       const updated = await api.updateSeries(id, {
+        isFechada: editSeriesForm.isFechada,
+        bilhetePrecoCents: precoCents,
+        isOriginal: editSeriesForm.isOriginal,
+        licencaAte: diaParaIso(editSeriesForm.licencaAte),
         title: editSeriesForm.title,
         genre: editSeriesForm.genre,
         description: editSeriesForm.description,
@@ -171,8 +187,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
       // badge "N não classificadas" pra não ficar stale.
       refetchAprovacoesBadges();
       agendar('editarSerie', () => setEditingSeries(null), 900);
-    } catch {
-      setEditSeriesMsg('Erro ao salvar a série.');
+    } catch (err: any) {
+      setEditSeriesMsg(`Erro ao salvar a série. ${err?.message ?? ''}`.trim());
     } finally {
       setSavingSeries(false);
     }
@@ -2164,6 +2180,33 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                 <input type="checkbox" checked={editSeriesForm.isPremium} onChange={e => setEditSeriesForm(f => ({ ...f, isPremium: e.target.checked }))} className="w-4 h-4 accent-rose-500" />
                 <span className="text-sm font-bold text-[var(--text-color)]">Conteúdo Premium</span>
               </label>
+
+              {/* Bilhete de Cinema (Fase 7, frente C): compra avulsa da obra fechada, só no site. */}
+              <fieldset className="rounded-2xl border border-white/10 p-4 space-y-3">
+                <legend className="px-2 text-[10px] font-black text-zinc-500 uppercase tracking-widest">Bilhete de Cinema</legend>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" data-testid="serie-fechada" checked={editSeriesForm.isFechada} onChange={e => setEditSeriesForm(f => ({ ...f, isFechada: e.target.checked }))} className="w-4 h-4 accent-rose-500" />
+                  <span className="text-sm font-bold text-[var(--text-color)]">Obra fechada (completa)</span>
+                </label>
+                <FormField label="Preço do bilhete em reais, ex: 6,50 (vazio = não vende)" value={editSeriesForm.bilhetePreco} onChange={v => setEditSeriesForm(f => ({ ...f, bilhetePreco: v }))} />
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" data-testid="serie-original" checked={editSeriesForm.isOriginal} onChange={e => setEditSeriesForm(f => ({ ...f, isOriginal: e.target.checked, licencaAte: e.target.checked ? '' : f.licencaAte }))} className="w-4 h-4 accent-rose-500" />
+                  <span className="text-sm font-bold text-[var(--text-color)]">Selo Lorflux Original (não sai do catálogo)</span>
+                </label>
+                {!editSeriesForm.isOriginal && (
+                  <div>
+                    <label className="block text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-1">Obra licenciada: sai do catálogo em</label>
+                    <input
+                      type="date"
+                      data-testid="serie-licenca-ate"
+                      value={editSeriesForm.licencaAte}
+                      onChange={e => setEditSeriesForm(f => ({ ...f, licencaAte: e.target.value }))}
+                      className="w-full bg-black/5 dark:bg-zinc-900 border border-[var(--border-color)] rounded-2xl px-4 py-3 text-[var(--text-color)] text-sm font-bold outline-none focus:border-rose-500"
+                    />
+                    <p className="text-[11px] text-zinc-500 mt-1">15 dias antes, quem comprou o bilhete é avisado por e-mail. A obra só sai do ar quando você despublicar.</p>
+                  </div>
+                )}
+              </fieldset>
               {editSeriesMsg && <p className={`text-sm font-bold text-center ${editSeriesMsg.includes('Erro') ? 'text-rose-500' : 'text-green-400'}`}>{editSeriesMsg}</p>}
               <button type="submit" disabled={savingSeries || !editSeriesForm.title || !editSeriesForm.genre}
                 className="w-full py-4 bg-rose-600 text-white font-black rounded-2xl hover:bg-rose-500 transition-all disabled:opacity-50 disabled:cursor-not-allowed">

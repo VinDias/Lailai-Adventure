@@ -21,6 +21,7 @@ import PrivacyCenter from './components/PrivacyCenter';
 import PushPrompt from './components/PushPrompt';
 import PushAccountToggle from './components/PushAccountToggle';
 import SuperReaderThanks from './components/SuperReaderThanks';
+import BilheteThanks from './components/BilheteThanks';
 import SuperReaderBadge from './components/SuperReaderBadge';
 import { Play, BookOpen, Film, User as UserIcon, ShieldAlert, Sparkles, Search, Heart, Star, Pencil } from 'lucide-react';
 import { getLocalizedCurrency, formatarPreco } from './utils/localizedPrice';
@@ -32,6 +33,7 @@ import { LANG_OPTIONS } from './i18n/translations';
 import { migrarProgressoDoVisitante } from './utils/claimProgress';
 import { parseDeepLink, DeepLink } from './utils/deepLink';
 import { parseSuperReaderReturn } from './utils/superReaderReturn';
+import { parseBilheteReturn } from './utils/bilheteReturn';
 import { isGuestMode, enterGuestMode, leaveGuestMode } from './utils/guestMode';
 import GuestAccountPrompt from './components/GuestAccountPrompt';
 import { useCamadaVoltar } from './utils/pilhaVoltar';
@@ -87,6 +89,8 @@ const App: React.FC = () => {
   // Retorno do checkout do Super Reader (Fase 4 Bloco 3): true só em
   // ?superreader=success (cancelled limpa a query em silêncio, sem estado).
   const [superReaderThanks, setSuperReaderThanks] = useState(false);
+  // Retorno do checkout do Bilhete de Cinema (Fase 7, frente C): ?bilhete=success.
+  const [bilheteThanks, setBilheteThanks] = useState(false);
   const avatarInputRef = React.useRef<HTMLInputElement>(null);
   // Deep link de notificação push (?abrir=<seriesId>&tipo=<tipo>): parseado e
   // removido da URL logo no boot (ver useEffect abaixo); fica guardado aqui
@@ -164,6 +168,8 @@ const App: React.FC = () => {
 
     const superReaderReturn = parseSuperReaderReturn(querySearch);
     if (superReaderReturn === 'success') setSuperReaderThanks(true);
+    const bilheteReturn = parseBilheteReturn(querySearch);
+    if (bilheteReturn === 'success') setBilheteThanks(true);
 
     // Recuperação de PIN (Fase 5 Bloco 2, Task 7): /recuperar-pin?token=xxx,
     // mesmo padrão do ?token= de /redefinir-senha em Auth.tsx — mas essa
@@ -174,7 +180,7 @@ const App: React.FC = () => {
       : null;
     if (pinRecoveryTokenDaUrl) pinRecoveryTokenRef.current = pinRecoveryTokenDaUrl;
 
-    if (deepLink || superReaderReturn || pinRecoveryTokenDaUrl) {
+    if (deepLink || superReaderReturn || bilheteReturn || pinRecoveryTokenDaUrl) {
       const url = new URL(window.location.href);
       url.search = '';
       window.history.replaceState({}, '', url.pathname + url.hash);
@@ -761,7 +767,8 @@ const App: React.FC = () => {
           o prompt por inteiro. Enquanto o thanks está aberto o prompt fica
           desmontado; se um favorito acontecer nessa janela, o convite fica
           para o próximo favorito (a flag só é gravada quando o cartão aparece). */}
-      {user && !superReaderThanks && <PushPrompt />}
+      {user && !superReaderThanks && !bilheteThanks && <PushPrompt />}
+      {user && bilheteThanks && <BilheteThanks onClose={() => setBilheteThanks(false)} />}
       {user && superReaderThanks && <SuperReaderThanks onClose={() => setSuperReaderThanks(false)} />}
       <ConsentBanner onOpenPolicy={() => openPolicy('privacy')} />
       <LegalPolicy open={legalOpen} onClose={() => setLegalOpen(false)} initialTab={legalTab} />

@@ -9,6 +9,13 @@ interface LegalPolicyProps {
 const DPO_EMAIL = 'contato@lorflux.com';
 const LAST_UPDATE = '23 de maio de 2026';
 
+// TODO(fase7-C5, Bilhete de Cinema): falta a clausula do bilhete nos Termos de
+// Uso (abaixo, aba 'terms'). O texto juridico e do cliente e depende da
+// decisao sobre os 7 dias de desistencia (estorno tira o acesso sozinho ou
+// caso a caso). Deve dizer: compra avulsa so de obra fechada; acesso enquanto
+// a obra estiver no catalogo; aviso de 15 dias antes de obra licenciada sair;
+// obra Lorflux Original nao sai; reembolso. Atualizar LAST_UPDATE junto.
+
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="mb-6">
     <h3 className="text-sm font-black uppercase tracking-widest text-rose-500 mb-2">{title}</h3>

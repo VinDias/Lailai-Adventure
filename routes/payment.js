@@ -6,6 +6,7 @@ const User = require('../models/User');
 const logger = require('../utils/logger');
 const { maskEmail } = require('../utils/pii');
 const superReaderService = require('../services/superReaderService');
+const bilheteService = require('../services/bilheteService');
 
 // Mapeamento locale → moeda → priceId
 const LOCALE_CURRENCY = {
@@ -162,6 +163,23 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
         // responder (e o Stripe reenvia se a resposta demorar demais).
         require('../services/recommendationService').dispararRecalculo(contribuicao.seriesId, 'super_reader');
 
+        return res.json({ received: true });
+      }
+
+      // Bilhete de Cinema (Fase 7, frente C): compra avulsa de obra fechada,
+      // sessão mode: 'payment' criada por bilheteService.criarSessaoDeCompra.
+      // Mesmo tratamento do Super Reader: trata ANTES do caminho Premium e
+      // retorna; o upsert por stripeSessionId absorve o reenvio do Stripe.
+      // Estorno (`charge.refunded`) NÃO é tratado aqui: decisão do cliente
+      // pendente (bilheteService.revogarBilhete é o gancho).
+      if (session.metadata?.tipo === 'bilhete_cinema') {
+        if (session.payment_status && session.payment_status !== 'paid') {
+          logger.warn(`[Bilhete] Sessão ${session.id} com payment_status=${session.payment_status} — não registrada (aguardando pagamento).`);
+          return res.json({ received: true });
+        }
+        const bilhete = await bilheteService.registrarCompra(session);
+        logger.info(`[Bilhete] Compra registrada: ${session.amount_total} ${session.currency} (obra ${session.metadata.seriesId})`);
+        require('../services/recommendationService').dispararRecalculo(bilhete.seriesId, 'bilhete_cinema');
         return res.json({ received: true });
       }
 

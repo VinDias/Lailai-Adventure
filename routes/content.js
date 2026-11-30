@@ -20,7 +20,7 @@ const { responderCastError } = require('../utils/routeErrors');
 // (POST/PUT abaixo) e a Fila de Aprovação (routes/adminPortal.js, aprovar
 // série). PORTAL SEGUE SEM o campo (PORTAL_SERIES_FIELDS não inclui —
 // routes/portal.js, teste de allowlist em parentalFoundations.test.js).
-const SERIES_FIELDS = ['title', 'genre', 'description', 'cover_image', 'isPremium', 'content_type', 'order_index', 'isPublished', 'channelId', 'releaseDay', 'tags', 'content_rating'];
+const SERIES_FIELDS = ['title', 'genre', 'description', 'cover_image', 'isPremium', 'content_type', 'order_index', 'isPublished', 'channelId', 'releaseDay', 'tags', 'content_rating', 'isFechada', 'bilhetePrecoCents', 'isOriginal', 'licencaAte'];
 const EPISODE_FIELDS = ['seriesId', 'episode_number', 'title', 'description', 'video_url', 'bunnyVideoId', 'thumbnail', 'duration', 'isPremium', 'order_index', 'status', 'hlsAudioLabels',
   'audioTrack1Url', 'audioTrack1Lang', 'audioTrack2Url', 'audioTrack2Lang', 'audioTrack3Url', 'audioTrack3Lang', 'audioTrack4Url', 'audioTrack4Lang'];
 
@@ -241,7 +241,9 @@ router.post('/series', verifyToken, requireAdmin, async (req, res) => {
 // série do portal, em vez de duplicar estas regras.
 router.put('/series/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
-    const updates = pick(req.body, SERIES_FIELDS);
+    // Fase 7 frente C: obra fechada, preco do bilhete, selo Original e data de
+    // saida sao validados juntos (regras cruzam os campos).
+    const updates = await require('../services/bilheteService').validarEdicaoDaObra(req.params.id, pick(req.body, SERIES_FIELDS));
     const series = await require('../services/seriesPublishService').applySeriesUpdate(req.params.id, updates);
     res.json(series);
   } catch (err) {
@@ -432,7 +434,7 @@ router.get('/episodes/:id', optionalAuth, async (req, res) => {
     // Fase 5, Bloco 2, Task 5: populate += content_rating tags (o helper
     // serieVisivelPara LANÇA sem os dois — fail-closed).
     const episode = await Episode.findById(req.params.id)
-      .populate('seriesId', 'title cover_image content_type isPublished channelId content_rating tags isPremium')
+      .populate('seriesId', 'title cover_image content_type isPublished channelId content_rating tags isPremium isFechada bilhetePrecoCents')
       .lean();
     if (!episode) return res.status(404).json({ error: 'Episódio não encontrado.' });
 

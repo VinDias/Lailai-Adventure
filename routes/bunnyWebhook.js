@@ -606,7 +606,7 @@ router.get('/signed-url', (req, res) => {
       // LANÇA sem os dois — fail-closed).
       const episode = await Episode.findOne({ bunnyVideoId: videoId })
         .select('isPremium status seriesId')
-        .populate('seriesId', 'title cover_image isPublished channelId content_rating tags isPremium')
+        .populate('seriesId', 'title cover_image isPublished channelId content_rating tags isPremium isFechada bilhetePrecoCents')
         .lean();
       if (!episode) return res.status(404).json({ error: 'Vídeo não encontrado.' });
 

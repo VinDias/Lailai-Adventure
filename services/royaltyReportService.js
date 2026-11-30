@@ -16,6 +16,7 @@ const User = require('../models/User');
 const SuperReaderContribution = require('../models/SuperReaderContribution');
 const AdsenseReceita = require('../models/AdsenseReceita');
 const Ad = require('../models/Ad');
+const BilheteCinema = require('../models/BilheteCinema');
 
 // Razão pontos/consumidores-únicos acima disso vira alerta de anomalia no relatório.
 const ANOMALY_RATIO = 20;
@@ -211,6 +212,40 @@ async function buildAdsenseSummary(period, report) {
   };
 }
 
+/**
+ * Repasse do Bilhete de Cinema (Fase 7, frente C): 80% do valor pago ao
+ * autor, congelado em cada compra, somado por canal no período. SEPARADO do
+ * pool mensal e do Super Reader, como o Super Reader é do pool. Bilhete
+ * revogado (estorno) fica de fora: o repasse dele não é devido.
+ */
+async function buildBilheteSummary(period) {
+  const perChannel = await BilheteCinema.aggregate([
+    { $match: { period, status: 'ativo' } },
+    { $group: {
+      _id: '$channelId',
+      compras: { $sum: 1 },
+      autorCents: { $sum: '$authorShareCents' },
+      plataformaCents: { $sum: '$platformShareCents' },
+    } },
+  ]);
+  const channelIds = perChannel.map(c => c._id).filter(Boolean);
+  const channelDocs = await Channel.find({ _id: { $in: channelIds } }).select('name').lean();
+  const channelNames = new Map(channelDocs.map(c => [String(c._id), c.name]));
+  const porCanal = perChannel.map(c => ({
+    channelId: c._id,
+    channelName: c._id ? (channelNames.get(String(c._id)) ?? null) : null,
+    compras: c.compras,
+    autorCents: c.autorCents,
+    plataformaCents: c.plataformaCents,
+  }));
+  return {
+    porCanal,
+    totalCompras: porCanal.reduce((s, c) => s + c.compras, 0),
+    totalAutorCents: porCanal.reduce((s, c) => s + c.autorCents, 0),
+    totalPlataformaCents: porCanal.reduce((s, c) => s + c.plataformaCents, 0),
+  };
+}
+
 module.exports = {
   ratearCentavos,
   buildAdsenseSummary,
@@ -219,4 +254,5 @@ module.exports = {
   periodoAtual,
   buildReport,
   buildSuperReaderSummary,
+  buildBilheteSummary,
 };

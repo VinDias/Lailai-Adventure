@@ -150,6 +150,29 @@ async function sendParentalPinReset(user, resetUrl) {
 // e o que entra nele já vem recortado pela classificação da conta
 // (services/novidadesService.js). Aqui é só a apresentação.
 
+/**
+ * Aviso de serviço (Fase 7, frente C): a obra de um Bilhete de Cinema sai do
+ * catálogo em até 15 dias (fim da licença). Vai a quem comprou o bilhete; não
+ * é marketing, então não depende do consentimento de novidades.
+ */
+async function sendAvisoSaidaDeObra(user, { titulo, saidaEm }) {
+  const nome = escaparHtml(user.nome || user.email);
+  const obra = escaparHtml(titulo);
+  const data = new Date(saidaEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  return sendEmail({
+    to: user.email,
+    subject: `${titulo} sai do catálogo da Lorflux em ${data}`,
+    html: `
+      <div style="font-family:sans-serif;max-width:560px;margin:0 auto;background:#0a0a0b;color:#fff;padding:40px;border-radius:16px">
+        ${LOGO_HTML}
+        <h2 style="font-size:20px;font-weight:700;margin-bottom:8px">Olá, ${nome}!</h2>
+        <p style="color:#d4d4d8;line-height:1.6;margin-top:0">A obra <strong>${obra}</strong>, que você tem pelo Bilhete de Cinema, sai do catálogo da Lorflux em <strong>${data}</strong>, por fim de licença. O bilhete vale enquanto a obra estiver no catálogo, então aproveite até lá.</p>
+        <a href="${process.env.FRONTEND_URL || ''}" style="display:inline-block;margin-top:24px;padding:12px 28px;background:#e11d48;color:#fff;border-radius:12px;font-weight:700;text-decoration:none">Abrir a Lorflux</a>
+      </div>
+    `
+  });
+}
+
 /** Escapa texto vindo do banco — título de obra e de capítulo entram no HTML. */
 function escaparHtml(valor) {
   return String(valor == null ? '' : valor)
@@ -227,4 +250,4 @@ async function sendResumoSemanal(user, { grupos, urlDescadastro }) {
   });
 }
 
-module.exports = { sendEmail, sendWelcome, sendPremiumConfirmation, sendPasswordReset, sendParentalPinReset, sendResumoSemanal, __setSenderForTests };
+module.exports = { sendEmail, sendAvisoSaidaDeObra, sendWelcome, sendPremiumConfirmation, sendPasswordReset, sendParentalPinReset, sendResumoSemanal, __setSenderForTests };
