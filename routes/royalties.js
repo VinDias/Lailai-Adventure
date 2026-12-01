@@ -11,7 +11,8 @@ const RoyaltyPeriod = require('../models/RoyaltyPeriod');
 // services/royaltyReportService.js na Fase 5 Bloco 1 (Task 3) — o portal do
 // ilustrador (routes/portal.js) precisa das MESMAS agregações. Comportamento
 // idêntico: só mudou o endereço das funções (mesma lógica, mesmos campos).
-const { parsePeriod, buildReport, buildSuperReaderSummary } = require('../services/royaltyReportService');
+const AdsenseReceita = require('../models/AdsenseReceita');
+const { parsePeriod, buildReport, buildSuperReaderSummary, buildAdsenseSummary } = require('../services/royaltyReportService');
 
 router.use(verifyToken, requireAdmin);
 
@@ -31,11 +32,35 @@ router.get('/report', async (req, res) => {
       totalPlataformaCents: srSummary.totalPlataformaCents,
       totalApoios: srSummary.totalApoios,
     };
+    const adsense = await buildAdsenseSummary(req.query.period, report);
     const closed = await RoyaltyPeriod.findOne({ period: req.query.period }).lean();
-    res.json({ period: req.query.period, ...report, superReader, closedPeriod: closed || null });
+    res.json({ period: req.query.period, ...report, superReader, adsense, closedPeriod: closed || null });
   } catch (err) {
     logger.error('[Royalties] GET /report', err);
     res.status(500).json({ error: 'Erro ao montar o relatório.' });
+  }
+});
+
+// PUT /api/admin/royalties/adsense — receita do AdSense do mês, em centavos
+// inteiros, informada pelo admin (corrige o valor se informar de novo).
+router.put('/adsense', async (req, res) => {
+  try {
+    const { period, valorCents, observacao } = req.body;
+    if (!parsePeriod(period)) return res.status(400).json({ error: 'period deve estar no formato YYYY-MM.' });
+    if (!Number.isInteger(valorCents) || valorCents < 0 || valorCents > 100_000_000_00) {
+      return res.status(400).json({ error: 'valorCents deve ser um inteiro ≥ 0 (centavos).' });
+    }
+    const obs = typeof observacao === 'string' ? observacao.slice(0, 300) : '';
+    const doc = await AdsenseReceita.findOneAndUpdate(
+      { period },
+      { $set: { valorCents, observacao: obs, informadoPor: req.user.id } },
+      { upsert: true, new: true, runValidators: true },
+    );
+    logger.info(`[Royalties] Receita AdSense ${period}: ${valorCents} centavos`);
+    res.json(doc);
+  } catch (err) {
+    logger.error('[Royalties] PUT /adsense', err);
+    res.status(500).json({ error: 'Erro ao salvar a receita do AdSense.' });
   }
 });
 
@@ -142,6 +167,17 @@ router.get('/export.csv', async (req, res) => {
       lines.push(`${nome};${c.apoios};${(c.autorCents / 100).toFixed(2)};${(c.plataformaCents / 100).toFixed(2)}`);
     }
     lines.push(`TOTAL;${srSummary.totalApoios};${(srSummary.totalAutorCents / 100).toFixed(2)};${(srSummary.totalPlataformaCents / 100).toFixed(2)}`);
+
+    // Fase 7 B3: receita do AdSense informada (60% autor / 40% plataforma),
+    // rateada pelos pontos do pool; também fora do pool.
+    const ads = await buildAdsenseSummary(req.query.period, report);
+    lines.push('');
+    lines.push('AdSense (receita informada pelo admin)');
+    lines.push('canal;autor');
+    for (const c of ads.porCanal) {
+      lines.push(`${c.channelName.replace(/;/g, ',')};${(c.autorCents / 100).toFixed(2)}`);
+    }
+    lines.push(`TOTAL;${(ads.autorCents / 100).toFixed(2)};plataforma ${(ads.plataformaCents / 100).toFixed(2)};receita ${(ads.receitaCents / 100).toFixed(2)}`);
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="royalties-${req.query.period}.csv"`);

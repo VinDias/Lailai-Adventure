@@ -91,6 +91,7 @@ router.get('/search', optionalAuth, async (req, res) => {
         title: ep.title,
         episode_number: ep.episode_number,
         thumbnail: ep.thumbnail,
+        thumbnailByLang: ep.thumbnailByLang,
         isPremium: ep.isPremium,
         seriesId: ep.seriesId?._id,
         seriesTitle: ep.seriesId?.title,
@@ -117,7 +118,7 @@ router.get('/agenda', optionalAuth, async (req, res) => {
   try {
     const filtroParental = await getFiltroParental(req.user);
     const series = await Series.find({ isPublished: true, releaseDay: { $ne: null }, ...filtroParental })
-      .select('title cover_image content_type releaseDay order_index')
+      .select('title cover_image coverByLang content_type releaseDay order_index')
       .sort({ order_index: 1, title: 1 })
       .lean();
 
@@ -128,6 +129,7 @@ router.get('/agenda', optionalAuth, async (req, res) => {
         _id: serie._id,
         title: serie.title,
         cover_image: serie.cover_image,
+        coverByLang: serie.coverByLang,
         content_type: serie.content_type,
         releaseDay: serie.releaseDay,
       });

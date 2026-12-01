@@ -79,3 +79,17 @@ input[type="range"]::-moz-range-thumb {
   border: none;
   box-shadow: 0 0 6px rgba(225, 29, 72, 0.6);
 }
+
+/* Legenda do player de vídeo (Fase 7, frente B). Sem isto o Chromium desenha o
+   texto na borda de baixo do <video> (que ocupa a tela toda), em letra enorme
+   e cortado pela borda da tela, atrás da barra de controles. A folga de baixo
+   (a altura da barra de controles) tira a legenda de trás dos botões. Conferido no
+   navegador em scripts/e2eFase7BC.cjs (passo 2). */
+.player-video {
+  box-sizing: border-box;
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+}
+.player-video::cue {
+  font-size: 18px;
+  line-height: 1.25;
+}

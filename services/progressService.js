@@ -233,7 +233,7 @@ async function buildContinueList(identity, contentType, filtroExtra = {}) {
   // inconsistente com o catálogo (routes/content.js) e os favoritos
   // (routes/favorites.js), que já filtram por isPublished.
   const series = await Series.find({ _id: { $in: idsDasObras }, isPublished: true, ...filtroExtra })
-    .select('title cover_image content_type')
+    .select('title cover_image coverByLang content_type')
     .lean();
   const obraPorId = new Map(series.map(s => [String(s._id), s]));
 

@@ -12,11 +12,13 @@ import {
 } from 'lucide-react';
 import ImageWithFallback from '../ImageWithFallback';
 import RoyaltiesPanel from './RoyaltiesPanel';
+import AdsReport from './AdsReport';
 import AprovacoesPanel from './AprovacoesPanel';
 import CanaisPanel from './CanaisPanel';
 import CuradoriaPanel from './CuradoriaPanel';
 import EnvioPastaEpisodio from '../EnvioEpisodio/EnvioPastaEpisodio';
 import GradePaineis from '../EnvioEpisodio/GradePaineis';
+import MidiaPorIdioma from '../MidiaPorIdioma';
 // Fonte ÚNICA dos 19 slugs do vocabulário fechado de tags (Fase 5 Bloco 2) —
 // o TagsChipInput (admin/fila) importa o MESMO JSON que o backend
 // (utils/tagsVocabulario.js), nunca uma lista duplicada (spec, "O
@@ -235,7 +237,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const [loadingAds, setLoadingAds] = useState(false);
   const [showAdModal, setShowAdModal] = useState(false);
   const [editingAd, setEditingAd] = useState<any>(null);
-  const [adForm, setAdForm] = useState({ title: '', image_url: '', video_url: '', link_url: '', advertiser: '', startsAt: '', endsAt: '' });
+  const [adForm, setAdForm] = useState<{ title: string; image_url: string; video_url: string; link_url: string; advertiser: string; tipo: 'terceiro' | 'promocao'; startsAt: string; endsAt: string }>({ title: '', image_url: '', video_url: '', link_url: '', advertiser: '', tipo: 'terceiro', startsAt: '', endsAt: '' });
   const [savingAd, setSavingAd] = useState(false);
   const [adMsg, setAdMsg] = useState('');
 
@@ -289,6 +291,9 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const [batchDragOver, setBatchDragOver] = useState(false);
   const batchInputRef = useRef<HTMLInputElement>(null);
   const [batchLanguage, setBatchLanguage] = useState<'original' | 'pt' | 'en' | 'es' | 'zh'>('original');
+
+  // Legendas e capas por idioma (Fase 7, frente B)
+  const [midiaIdioma, setMidiaIdioma] = useState<{ alvo: 'episodio' | 'obra'; item: any } | null>(null);
 
   // Editor de labels de faixas de áudio HLS
   const [audioLabelModal, setAudioLabelModal] = useState<{ ep: any } | null>(null);
@@ -710,7 +715,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const openNewAd = () => {
     cancelar('anuncio');
     setEditingAd(null);
-    setAdForm({ title: '', image_url: '', video_url: '', link_url: '', advertiser: '', startsAt: '', endsAt: '' });
+    setAdForm({ title: '', image_url: '', video_url: '', link_url: '', advertiser: '', tipo: 'terceiro', startsAt: '', endsAt: '' });
     setAdMsg('');
     setShowAdModal(true);
   };
@@ -721,6 +726,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     setAdForm({
       title: ad.title, image_url: ad.image_url, video_url: ad.video_url ?? '', link_url: ad.link_url ?? '',
       advertiser: ad.advertiser ?? '',
+      tipo: ad.tipo === 'promocao' ? 'promocao' : 'terceiro',
       startsAt: ad.startsAt ? ad.startsAt.slice(0, 10) : '',
       endsAt: ad.endsAt ? ad.endsAt.slice(0, 10) : ''
     });
@@ -1089,6 +1095,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <button onClick={() => openEditSeries(item)} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Editar título, gênero e descrição"><Pencil size={16} /></button>
+                            <button onClick={() => setMidiaIdioma({ alvo: 'obra', item })} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Capas por idioma"><Languages size={16} /></button>
                             <button onClick={() => handleSelectSeries(item)} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Gerenciar episódios"><List size={16} /></button>
                             <button onClick={() => handleReorder(id, 'up')} className="p-2 bg-white/5 rounded-lg text-zinc-500 hover:text-white"><ArrowUp size={16} /></button>
                             <button onClick={() => handleReorder(id, 'down')} className="p-2 bg-white/5 rounded-lg text-zinc-500 hover:text-white"><ArrowDown size={16} /></button>
@@ -1209,6 +1216,13 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                                 <Music size={15} />
                               </button>
                             )}
+                            <button
+                              onClick={() => setMidiaIdioma({ alvo: 'episodio', item: ep })}
+                              className={`p-2 rounded-lg transition-all ${(ep.subtitles?.length || Object.values(ep.thumbnailByLang || {}).some(Boolean)) ? 'bg-violet-600/20 text-violet-400 hover:bg-violet-600/30' : 'bg-white/5 text-zinc-400 hover:text-violet-400 hover:bg-violet-600/20'}`}
+                              title={selectedSeries?.content_type === 'hiqua' ? 'Capas por idioma' : 'Legendas e capas por idioma'}
+                            >
+                              <Languages size={15} />
+                            </button>
                             {selectedSeries?.content_type === 'hiqua' && (
                               <button onClick={() => handleOpenPanels(ep)} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Gerenciar painéis"><BookOpen size={15} /></button>
                             )}
@@ -1448,15 +1462,24 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
             {loadingAds ? (
               <div className="flex items-center justify-center h-40"><div className="w-8 h-8 border-4 border-rose-500/20 border-t-rose-500 rounded-full animate-spin" /></div>
             ) : (
+              <>
+              <p className="text-zinc-500 text-xs font-bold mb-4">
+                Ordem de exibição: Google AdSense (quando o ID do bloco está nas Configurações), depois anúncios de terceiros, depois a promoção das produções da Lorflux.
+              </p>
+              {(['terceiro', 'promocao'] as const).map(tipo => {
+                const lista = adsList.filter(a => (a.tipo === 'promocao' ? 'promocao' : 'terceiro') === tipo);
+                return (
+              <div key={tipo} className="mb-8">
+              <h3 className="text-[11px] font-black text-zinc-400 uppercase tracking-widest mb-3">{tipo === 'terceiro' ? 'Anúncios de terceiros' : 'Promoção das produções da Lorflux'}</h3>
               <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] overflow-hidden">
-                {adsList.length === 0 ? (
+                {lista.length === 0 ? (
                   <div className="p-16 text-center">
                     <p className="text-zinc-600 text-xs font-black uppercase tracking-widest">Nenhum anúncio cadastrado</p>
                     <p className="text-zinc-700 text-xs mt-2">Clique em "Novo Anúncio" para começar</p>
                   </div>
                 ) : (
                   <div className="divide-y divide-white/5">
-                    {adsList.map((ad) => {
+                    {lista.map((ad) => {
                       const id = ad._id || ad.id;
                       return (
                         <div key={id} className="flex items-center gap-5 p-5 hover:bg-white/5 transition-all">
@@ -1485,6 +1508,11 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                   </div>
                 )}
               </div>
+              </div>
+                );
+              })}
+              <AdsReport />
+              </>
             )}
           </div>
         )}
@@ -1804,6 +1832,25 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
         onChange={handleVideoFileChange}
       />
 
+
+      {/* Modal — Legendas e capas por idioma */}
+      {midiaIdioma && (
+        <MidiaPorIdioma
+          key={`${midiaIdioma.alvo}-${midiaIdioma.item._id || midiaIdioma.item.id}`}
+          alvo={midiaIdioma.alvo}
+          id={String(midiaIdioma.item._id || midiaIdioma.item.id)}
+          titulo={midiaIdioma.item.title}
+          semLegenda={midiaIdioma.alvo === 'obra' || selectedSeries?.content_type === 'hiqua'}
+          subtitles={midiaIdioma.item.subtitles}
+          capas={midiaIdioma.alvo === 'obra' ? midiaIdioma.item.coverByLang : midiaIdioma.item.thumbnailByLang}
+          onClose={() => setMidiaIdioma(null)}
+          onChange={(r) => {
+            const alvoId = String(midiaIdioma.item._id || midiaIdioma.item.id);
+            if (midiaIdioma.alvo === 'obra') setContentList(prev => prev.map(c => String(c._id || c.id) === alvoId ? { ...c, ...(r.coverByLang ? { coverByLang: r.coverByLang } : {}) } : c));
+            else setEpisodes(prev => prev.map(e => String(e._id || e.id) === alvoId ? { ...e, ...(r.subtitles ? { subtitles: r.subtitles } : {}), ...(r.thumbnailByLang ? { thumbnailByLang: r.thumbnailByLang } : {}) } : e));
+          }}
+        />
+      )}
 
       {/* Modal — Labels de Áudio HLS */}
       {audioLabelModal && (
@@ -2215,6 +2262,18 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                 <p className="text-[10px] text-zinc-600 font-bold mt-1">Com vídeo, o anúncio de tela cheia toca o vídeo; a imagem é usada como capa e no banner do feed.</p>
               </div>
               <FormField label="URL de Destino (link)" value={adForm.link_url} onChange={v => setAdForm(f => ({ ...f, link_url: v }))} />
+              <div>
+                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">Tipo</label>
+                <select
+                  aria-label="Tipo de anúncio"
+                  value={adForm.tipo}
+                  onChange={e => setAdForm(f => ({ ...f, tipo: e.target.value as 'terceiro' | 'promocao' }))}
+                  className="w-full bg-black/5 dark:bg-white/5 border border-[var(--border-color)] rounded-2xl px-4 py-3 text-[var(--text-color)] text-sm font-bold outline-none focus:border-rose-500"
+                >
+                  <option value="terceiro">Anúncio de terceiros (anunciante paga)</option>
+                  <option value="promocao">Promoção das produções da Lorflux</option>
+                </select>
+              </div>
               <FormField label="Anunciante" value={adForm.advertiser} onChange={v => setAdForm(f => ({ ...f, advertiser: v }))} />
               <div className="grid grid-cols-2 gap-4">
                 <div>

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import ImageWithFallback from './ImageWithFallback';
 import { useT, useI18n } from '../contexts/I18nContext';
+import { capaDaObra, capaDoEpisodio } from '../utils/capaPorIdioma';
 import { localizeSeries } from '../i18n/localizeContent';
 import { Search, X, Play, Film, BookOpen } from 'lucide-react';
 
@@ -11,6 +12,7 @@ interface SeriesResult {
   title: string;
   genre: string;
   cover_image?: string;
+  coverByLang?: Record<string, string>;
   content_type?: string;
 }
 
@@ -19,6 +21,7 @@ interface EpisodeResult {
   title: string;
   episode_number?: number;
   thumbnail?: string;
+  thumbnailByLang?: Record<string, string>;
   seriesId?: string;
   seriesTitle?: string;
   content_type?: string;
@@ -150,7 +153,7 @@ const SearchOverlay: React.FC<SearchOverlayProps> = ({ open, onClose, onSelectSe
                     className="w-full flex items-center gap-4 p-3 bg-white/5 hover:bg-white/10 border border-white/5 rounded-2xl transition-all text-left"
                   >
                     <div className="w-14 h-20 rounded-xl overflow-hidden bg-black shrink-0">
-                      <ImageWithFallback src={s.cover_image || ''} className="w-full h-full object-cover" alt={s.title} />
+                      <ImageWithFallback src={capaDaObra(s, lang) || ''} className="w-full h-full object-cover" alt={s.title} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <h4 className="text-[var(--text-color,white)] font-bold text-sm truncate">{s.title}</h4>
@@ -180,7 +183,7 @@ const SearchOverlay: React.FC<SearchOverlayProps> = ({ open, onClose, onSelectSe
                     className="w-full flex items-center gap-4 p-3 bg-white/5 hover:bg-white/10 border border-white/5 rounded-2xl transition-all text-left"
                   >
                     <div className="w-14 h-20 rounded-xl overflow-hidden bg-black shrink-0">
-                      <ImageWithFallback src={ep.thumbnail || ''} className="w-full h-full object-cover" alt={ep.title} />
+                      <ImageWithFallback src={capaDoEpisodio(ep, lang) || ''} className="w-full h-full object-cover" alt={ep.title} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <h4 className="text-[var(--text-color,white)] font-bold text-sm truncate">{ep.title}</h4>

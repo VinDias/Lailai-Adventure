@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
-import { useT } from '../contexts/I18nContext';
+import { useT, useI18n } from '../contexts/I18nContext';
+import { capaDaObra } from '../utils/capaPorIdioma';
 import ImageWithFallback from './ImageWithFallback';
 import ProgressBar from './ProgressBar';
 
@@ -32,6 +33,7 @@ const ContinueCarousel: React.FC<Props> = ({ contentType, items, onOpen }) => {
   const [erroId, setErroId] = useState<string | null>(null);
   const montado = useRef(true);
   const t = useT();
+  const { lang } = useI18n();
 
   useEffect(() => {
     if (items !== undefined) return; // o componente pai já controla a lista
@@ -95,7 +97,7 @@ const ContinueCarousel: React.FC<Props> = ({ contentType, items, onOpen }) => {
             >
               <div className="rounded-2xl overflow-hidden mb-2 aspect-[2/3] bg-zinc-900 relative">
                 <ImageWithFallback
-                  src={item.series?.cover_image}
+                  src={capaDaObra(item.series, lang)}
                   alt={item.series?.title || ''}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                 />

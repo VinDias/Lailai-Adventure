@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { api, AgendaItem } from '../services/api';
 import ImageWithFallback from './ImageWithFallback';
 import { useT, useI18n } from '../contexts/I18nContext';
+import { capaDaObra, capaDoEpisodio } from '../utils/capaPorIdioma';
 import { Lang } from '../i18n/translations';
 
 type AgendaByDay = Record<string, AgendaItem[]>;
@@ -148,7 +149,7 @@ const AgendaView: React.FC<AgendaViewProps> = ({ open, onClose, onOpenSeries }) 
             {itemsOfDay.map(item => (
               <div key={item._id} onClick={() => handleSelectItem(item)} className="group cursor-pointer">
                 <div className="aspect-[9/16] bg-black rounded-[2.5rem] overflow-hidden relative ring-1 ring-white/5 transition-all group-hover:scale-[1.02] shadow-2xl">
-                  <ImageWithFallback src={item.cover_image} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" alt={item.title} />
+                  <ImageWithFallback src={capaDaObra(item, lang)} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" alt={item.title} />
                   <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" />
                   <div className="absolute bottom-6 left-6 right-6">
                     <h3 className="text-lg font-black text-white leading-tight drop-shadow-lg">{item.title}</h3>

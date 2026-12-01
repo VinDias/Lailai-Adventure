@@ -27,6 +27,7 @@ export function videoDoEpisodio(ep: any, series: any, type: 'hqcine' | 'vcine', 
     criadoEm: new Date().toISOString(),
     type,
     hlsAudioLabels: ep.hlsAudioLabels,
+    legendas: Array.isArray(ep.subtitles) ? ep.subtitles.map((l: any) => l.language).filter(Boolean) : undefined,
     ...(ep.bloqueio
       ? { bloqueio: { motivo: ep.bloqueio as MotivoBloqueio, obra: { title: series.title, cover_image: series.cover_image } } }
       : {}),

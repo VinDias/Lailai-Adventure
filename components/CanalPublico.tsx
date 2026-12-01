@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { X, Check } from 'lucide-react';
 import { api } from '../services/api';
 import { User } from '../types';
-import { useT } from '../contexts/I18nContext';
+import { useT, useI18n } from '../contexts/I18nContext';
+import { capaDaObra, capaDoEpisodio } from '../utils/capaPorIdioma';
 import ImageWithFallback from './ImageWithFallback';
 
 interface CanalInfo {
@@ -41,6 +42,7 @@ interface CanalPublicoProps {
  */
 const CanalPublico: React.FC<CanalPublicoProps> = ({ channelId, user, onClose, onOpenSeries }) => {
   const t = useT();
+  const { lang } = useI18n();
   const [canal, setCanal] = useState<CanalInfo | null>(null);
   const [obras, setObras] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -146,7 +148,7 @@ const CanalPublico: React.FC<CanalPublicoProps> = ({ channelId, user, onClose, o
               {obras.map(s => (
                 <div key={s._id} onClick={() => handleOpenObra(s)} className="group cursor-pointer">
                   <div className="aspect-[9/16] bg-black rounded-[2.5rem] overflow-hidden relative ring-1 ring-white/5 transition-all group-hover:scale-[1.02] shadow-2xl">
-                    <ImageWithFallback src={s.cover_image} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" alt={s.title} />
+                    <ImageWithFallback src={capaDaObra(s, lang)} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" alt={s.title} />
                     <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" />
                     <div className="absolute bottom-6 left-6 right-6">
                       <h3 className="text-lg font-black text-white leading-tight drop-shadow-lg">{s.title}</h3>

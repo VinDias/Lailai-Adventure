@@ -54,6 +54,9 @@ function urlsDe(doc) {
   const urls = [];
   if (!doc) return urls;
   if (doc.thumbnail) urls.push(doc.thumbnail);
+  // Fase 7, frente B: capas e legendas por idioma saem junto com o episódio.
+  for (const u of Object.values(doc.thumbnailByLang || {})) if (u) urls.push(u);
+  for (const l of doc.subtitles || []) if (l.url) urls.push(l.url);
   for (const p of doc.panels || []) {
     if (p.image_url) urls.push(p.image_url);
     for (const c of p.translationLayers || []) if (c.imageUrl) urls.push(c.imageUrl);
@@ -175,7 +178,7 @@ async function excluirObra({ user, series, confirmacao }) {
 
   // Só agora os arquivos: com a obra e os episódios fora do banco, o que
   // ninguém mais usa pode sair (a capa, inclusive).
-  const limpeza = await require('./envioEpisodioService').apagarUrlsSemUso([...feito.urls, obra.cover_image]);
+  const limpeza = await require('./envioEpisodioService').apagarUrlsSemUso([...feito.urls, obra.cover_image, ...Object.values(obra.coverByLang || {})]);
 
   await registrar(user, 'AUTOR_EXCLUIU_OBRA', obra._id, {
     title: obra.title, content_type: obra.content_type, estado, publicado: !!obra.isPublished,

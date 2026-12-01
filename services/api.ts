@@ -1,6 +1,7 @@
 
 import API_URL from '../config/api';
 import { getAnonymousId } from '../utils/anonymousId';
+import { escolherAnuncio } from '../utils/escolherAnuncio';
 
 /** Edição de um episódio publicado, sem os painéis (services/revisaoEpisodioService.js `resumo`). */
 /** Resposta de DELETE /api/portal/episodios/:id e /series/:id. */
@@ -94,6 +95,8 @@ export interface AgendaItem {
 // MÉDIA 2) para não confundir accessToken expirado com PIN incorreto — ver
 // comentário de `request()` abaixo.
 const SESSION_401_MESSAGES = ['Token inválido.', 'Acesso negado. Token não fornecido.'];
+
+export type TipoMidiaIdioma = 'legenda' | 'capaEpisodio' | 'capaObra';
 
 class ApiService {
   private static instance: ApiService;
@@ -525,6 +528,18 @@ class ApiService {
     return this.request<any>(`/admin/royalties/report?period=${encodeURIComponent(period)}`);
   }
 
+  // Fase 7 B3: receita do AdSense do mês (centavos), informada pelo admin.
+  async setAdsenseRevenue(period: string, valorCents: number, observacao = '') {
+    return this.request<any>('/admin/royalties/adsense', {
+      method: 'PUT',
+      body: JSON.stringify({ period, valorCents, observacao })
+    });
+  }
+
+  async getAdsReport(period: string) {
+    return this.request<any>(`/admin/ads/relatorio?period=${encodeURIComponent(period)}`);
+  }
+
   async closeRoyaltyPeriod(period: string, poolFinal: number) {
     return this.request<any>('/admin/royalties/close', {
       method: 'POST',
@@ -557,7 +572,8 @@ class ApiService {
   async getRandomAd() {
     try {
       const ads = await this.request<any[]>('/content/ads');
-      if (ads.length > 0) return ads[Math.floor(Math.random() * ads.length)];
+      // Terceiros primeiro, promoção da Lorflux depois (Fase 7 B3).
+      return escolherAnuncio(ads);
     } catch (e) {
       // empty state
     }
@@ -754,11 +770,11 @@ class ApiService {
     return this.request<any[]>('/admin/ads');
   }
 
-  async createAd(data: { title: string; image_url: string; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
+  async createAd(data: { title: string; image_url: string; tipo?: 'terceiro' | 'promocao'; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
     return this.request<any>('/admin/ads', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateAd(id: string, data: Partial<{ title: string; image_url: string; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
+  async updateAd(id: string, data: Partial<{ title: string; image_url: string; tipo: 'terceiro' | 'promocao'; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
     return this.request<any>(`/admin/ads/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   }
 
@@ -842,6 +858,42 @@ class ApiService {
       method: 'PATCH',
       body: JSON.stringify({ webtoonLanguageLabels })
     });
+  }
+
+  // ─── Legendas e capas por idioma (Fase 7, frente B) ─────────────────────────
+
+  private caminhoMidiaIdioma(tipo: TipoMidiaIdioma, id: string, idioma: string) {
+    const base = `${API_URL}/midia-idioma`;
+    if (tipo === 'legenda') return `${base}/episodios/${id}/legendas/${idioma}`;
+    if (tipo === 'capaEpisodio') return `${base}/episodios/${id}/capa/${idioma}`;
+    return `${base}/obras/${id}/capa/${idioma}`;
+  }
+
+  /** Texto WebVTT da legenda, lido com o login (a mesma porta do vídeo). */
+  async getLegendaTexto(episodeId: string, idioma: string): Promise<string> {
+    const response = await this.fetchAutenticado(this.caminhoMidiaIdioma('legenda', episodeId, idioma));
+    if (!response.ok) throw new Error(`Legenda indisponível (${response.status})`);
+    return response.text();
+  }
+
+  async enviarMidiaIdioma(tipo: TipoMidiaIdioma, id: string, idioma: string, file: File): Promise<any> {
+    const form = new FormData();
+    form.append('arquivo', file);
+    const response = await this.fetchAutenticado(this.caminhoMidiaIdioma(tipo, id, idioma), { method: 'PUT', body: form });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error || `Erro ${response.status}`);
+    }
+    return response.json();
+  }
+
+  async removerMidiaIdioma(tipo: TipoMidiaIdioma, id: string, idioma: string): Promise<any> {
+    const response = await this.fetchAutenticado(this.caminhoMidiaIdioma(tipo, id, idioma), { method: 'DELETE' });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error || `Erro ${response.status}`);
+    }
+    return response.json();
   }
 
   async searchContent(q: string) {

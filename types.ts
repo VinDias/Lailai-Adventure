@@ -30,6 +30,9 @@ export interface Video {
   type: 'hqcine' | 'vcine';
   order_index?: number;
   hlsAudioLabels?: string[];
+  // Fase 7, frente B, item 1: idiomas em que o episódio tem legenda (o texto
+  // vem de GET /api/midia-idioma/episodios/:id/legendas/:idioma).
+  legendas?: string[];
   // Veio da LISTA de episódios: o servidor já disse que este viewer não pode
   // assistir e mandou o item sem mídia (utils/videoDoEpisodio.ts).
   bloqueio?: { motivo: 'login_necessario' | 'assinatura_necessaria'; obra?: { title?: string; cover_image?: string } };

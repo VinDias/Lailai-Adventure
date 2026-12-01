@@ -40,13 +40,26 @@ router.get('/', verifyToken, requireAdmin, async (req, res) => {
   }
 });
 
+// Fase 7 B3: o ID do AdSense vira atributo de HTML e parte de URL de script;
+// só o formato do Google passa. Vazio = AdSense desligado (entra a promoção).
+const FORMATO_ADSENSE = {
+  adsense_client_id: /^ca-pub-\d{10,20}$/,
+  adsense_slot_id: /^\d{5,20}$/,
+};
+
 // PUT /api/settings/:key — criar ou atualizar por chave (admin)
 router.put('/:key', verifyToken, requireAdmin, async (req, res) => {
   try {
     const { value, label, group } = req.body;
+    const formato = FORMATO_ADSENSE[req.params.key];
+    if (formato && value && !formato.test(String(value).trim())) {
+      return res.status(400).json({ error: req.params.key === 'adsense_slot_id'
+        ? 'O ID do bloco do AdSense deve ter só números (ex.: 1234567890).'
+        : 'O ID do editor do AdSense deve ter o formato ca-pub-0000000000000000.' });
+    }
     const setting = await Setting.findOneAndUpdate(
       { key: req.params.key },
-      { $set: { value: value ?? '', label, group } },
+      { $set: { value: formato && value ? String(value).trim() : (value ?? ''), label, group } },
       { upsert: true, new: true, runValidators: true }
     );
     logger.info(`[Admin] Configuração atualizada: ${req.params.key} = ${value}`);

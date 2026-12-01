@@ -14,6 +14,8 @@ const Channel = require('../models/Channel');
 const Setting = require('../models/Setting');
 const User = require('../models/User');
 const SuperReaderContribution = require('../models/SuperReaderContribution');
+const AdsenseReceita = require('../models/AdsenseReceita');
+const Ad = require('../models/Ad');
 
 // Razão pontos/consumidores-únicos acima disso vira alerta de anomalia no relatório.
 const ANOMALY_RATIO = 20;
@@ -101,9 +103,13 @@ async function buildReport(range) {
   })).sort((a, b) => b.points - a.points);
 
   // Pool sugerido (híbrido — o admin confirma/ajusta no fechamento)
+  // Promoção das produções da própria Lorflux não gera receita: fica fora da
+  // conta do CPM (Fase 7 B3). Evento sem adId ou de anúncio de terceiros conta.
+  const promoIds = (await Ad.find({ tipo: 'promocao' }).select('_id').lean()).map(a => a._id);
   const [adImpressions, cpm, perSub, authorShare] = await Promise.all([
     EngagementEvent.countDocuments({
       type: 'ad_impression', flagged: false,
+      ...(promoIds.length ? { adId: { $nin: promoIds } } : {}),
       createdAt: { $gte: range.start, $lt: range.end },
     }),
     getSettingNumber('premium_cpm_rate', 0),
@@ -165,7 +171,49 @@ async function buildSuperReaderSummary(period) {
   return { porCanal, totalApoios, totalAutorCents, totalPlataformaCents };
 }
 
+/**
+ * Reparte `total` (centavos inteiros) entre as partes proporcionalmente aos
+ * pesos, pelo método do maior resto: a soma das partes é SEMPRE igual ao total.
+ */
+function ratearCentavos(total, pesos) {
+  const soma = pesos.reduce((a, b) => a + b, 0);
+  if (!(total > 0) || !(soma > 0)) return pesos.map(() => 0);
+  const exatos = pesos.map(p => (total * p) / soma);
+  const base = exatos.map(Math.floor);
+  let resto = total - base.reduce((a, b) => a + b, 0);
+  const ordem = exatos.map((e, i) => ({ i, frac: e - Math.floor(e) })).sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (let k = 0; resto > 0 && k < ordem.length; k++, resto--) base[ordem[k].i] += 1;
+  return base;
+}
+
+/**
+ * Fase 7 B3 — receita do AdSense do mês (informada pelo admin): `adsense_author_share`
+ * (padrão 60%) para os autores, o resto para a Lorflux. O rateio entre canais usa
+ * os mesmos pontos do pool mensal (`report.channels`). Fora do pool e do snapshot
+ * de fechamento, como o Super Reader. Sem receita informada: tudo zero.
+ */
+async function buildAdsenseSummary(period, report) {
+  const doc = await AdsenseReceita.findOne({ period }).lean();
+  const receitaCents = doc?.valorCents ?? 0;
+  const authorShare = await getSettingNumber('adsense_author_share', 0.6);
+  const autorCents = Math.round(receitaCents * authorShare);
+  const plataformaCents = receitaCents - autorCents;
+  const partes = ratearCentavos(autorCents, report.channels.map(c => c.points));
+  const porCanal = report.channels.map((c, i) => ({
+    channelId: c.channelId, channelName: c.channelName, share: c.share, autorCents: partes[i],
+  })).filter(c => c.autorCents > 0);
+  // Sem nenhum ponto no mês não há com quem ratear: a parte dos autores fica
+  // sem destino e o admin vê o valor "não rateado".
+  const naoRateadoCents = autorCents - porCanal.reduce((s, c) => s + c.autorCents, 0);
+  return {
+    informada: Boolean(doc), receitaCents, observacao: doc?.observacao ?? '',
+    authorShare, autorCents, plataformaCents, naoRateadoCents, porCanal,
+  };
+}
+
 module.exports = {
+  ratearCentavos,
+  buildAdsenseSummary,
   ANOMALY_RATIO,
   parsePeriod,
   periodoAtual,

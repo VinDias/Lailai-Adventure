@@ -73,7 +73,7 @@ function responderBloqueio(res, motivo, serie) {
 // fora por padrão, em vez de vazar até alguém lembrar de tirar.
 const CAMPOS_DE_VITRINE = [
   '_id', 'seriesId', 'episode_number', 'title', 'description', 'translations',
-  'thumbnail', 'duration', 'isPremium', 'status', 'order_index', 'views',
+  'thumbnail', 'thumbnailByLang', 'duration', 'isPremium', 'status', 'order_index', 'views',
   'createdAt', 'updatedAt',
 ];
 
