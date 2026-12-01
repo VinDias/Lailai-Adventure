@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Lock, UserPlus, Sparkles, X } from 'lucide-react';
 import { useT } from '../contexts/I18nContext';
 import ImageWithFallback from './ImageWithFallback';
+import { api } from '../services/api';
+import { formatarValorMonetario } from '../utils/currency';
 
 /**
  * Tela de bloqueio de conteúdo (Fase 6, T2). O servidor passou a recusar
@@ -17,7 +19,9 @@ export type MotivoBloqueio = 'login_necessario' | 'assinatura_necessaria';
 
 interface Props {
   motivo: MotivoBloqueio;
-  obra?: { title?: string; cover_image?: string } | null;
+  // `bilhete`: a obra vende o Bilhete de Cinema (Fase 7, frente C); vem do 403
+  // do servidor (utils/autorizacaoConteudo.js) ou da obra da lista.
+  obra?: { title?: string; cover_image?: string; bilhete?: { seriesId: string; priceCents: number } } | null;
   onCriarConta: () => void;
   onAssinar: () => void;
   onClose: () => void;
@@ -26,6 +30,22 @@ interface Props {
 const ConteudoBloqueado: React.FC<Props> = ({ motivo, obra, onCriarConta, onAssinar, onClose }) => {
   const t = useT();
   const precisaDeConta = motivo === 'login_necessario';
+  const bilhete = !precisaDeConta ? obra?.bilhete : undefined;
+  const [abrindo, setAbrindo] = useState(false);
+  const [erroBilhete, setErroBilhete] = useState(false);
+
+  const comprarBilhete = async () => {
+    if (!bilhete || abrindo) return;
+    setAbrindo(true);
+    setErroBilhete(false);
+    try {
+      const { url } = await api.criarSessaoBilhete(bilhete.seriesId);
+      window.location.assign(url);
+    } catch {
+      setErroBilhete(true);
+      setAbrindo(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[4000] bg-[var(--bg-color)] flex flex-col items-center justify-center p-8 text-center animate-apple">
@@ -62,6 +82,21 @@ const ConteudoBloqueado: React.FC<Props> = ({ motivo, obra, onCriarConta, onAssi
         {precisaDeConta ? <UserPlus size={18} /> : <Sparkles size={18} />}
         {precisaDeConta ? t('bloqueio.criarConta') : t('bloqueio.assinar')}
       </button>
+
+      {bilhete && (
+        <div className="w-full max-w-xs mt-4">
+          <p className="text-xs text-zinc-500 font-bold mb-2">{t('bilhete.explicacao')}</p>
+          <button
+            onClick={comprarBilhete}
+            disabled={abrindo}
+            data-testid="bilhete-comprar"
+            className="w-full py-3 bg-white/5 border border-white/15 text-[var(--text-color)] font-black rounded-2xl hover:bg-white/10 transition-all disabled:opacity-60"
+          >
+            {abrindo ? t('bilhete.abrindo') : `${t('bilhete.comprar')} · ${formatarValorMonetario(bilhete.priceCents, 'brl')}`}
+          </button>
+          {erroBilhete && <p role="alert" className="mt-2 text-xs font-bold text-rose-500">{t('bilhete.erro')}</p>}
+        </div>
+      )}
 
       <button onClick={onClose} className="mt-4 text-xs font-black uppercase tracking-widest text-zinc-600 hover:text-zinc-400 transition-colors">
         {t('bloqueio.voltar')}

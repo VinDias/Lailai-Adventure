@@ -46,6 +46,9 @@ conexaoMongo
     // processo reinicia a cada deploy, entao um timer de 7 dias nunca
     // disparava; a idempotencia vem do indice unico de EnvioNovidades.
     require('./services/novidadesService').iniciarResumoSemanal();
+    // Fase 7 frente C: aviso de 15 dias antes de obra licenciada sair do catalogo
+    // (quem comprou o bilhete). Nao despublica nada.
+    require('./services/bilheteService').iniciarAvisoDeSaida();
   })
   .catch(err => {
     console.error('❌ Erro ao conectar MongoDB:', err);
@@ -293,6 +296,7 @@ app.use("/api/account", require("./routes/account"));
 app.use("/api/parental", require("./routes/parental"));
 app.use("/api", require("./routes/push"));
 app.use("/api/superreader", require("./routes/superReader"));
+app.use("/api/bilhete", require("./routes/bilhete")); // Fase 7 frente C: Bilhete de Cinema
 
 // ADMIN METRICS — likes/dislikes por episódio
 app.get('/api/admin/episodes/:id/metrics', verifyToken, requireAdmin, async (req, res) => {

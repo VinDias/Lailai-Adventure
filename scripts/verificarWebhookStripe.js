@@ -28,11 +28,14 @@ const ROTA = path.join(__dirname, '../routes/payment.js');
 // endpoint do Stripe. O teste tests/backend/webhookEventosStripe.test.js falha
 // se (1) não for feito; este script falha se (2) não for feito.
 const EVENTOS_ESPERADOS = [
+  'charge.refunded',
   'checkout.session.completed',
   'customer.subscription.deleted',
   'invoice.paid',
 ];
 
+// `charge.refunded` (Fase 7, frente C) bloqueia o acesso do Bilhete de Cinema
+// estornado no painel do Stripe; sem ele habilitado o estorno não faz nada.
 // `invoice.payment_failed` NÃO entra: não existe handler para ele, e o Premium
 // expira sozinho no fim do período já pago (utils/premium.ts:9), que é o
 // comportamento desejado. `checkout.session.completed` serve a dois caminhos,

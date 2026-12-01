@@ -33,6 +33,7 @@ const PasswordResetToken = require('../models/PasswordResetToken');
 const ReadingProgress = require('../models/ReadingProgress');
 const PushSubscription = require('../models/PushSubscription');
 const SuperReaderContribution = require('../models/SuperReaderContribution');
+const BilheteCinema = require('../models/BilheteCinema');
 const MensagemPortal = require('../models/MensagemPortal');
 const { avaliarTentativaPin, paraUpdateParental } = require('../services/parentalPinService');
 const { primeiroAdmin: buscarPrimeiroAdmin } = require('../utils/primeiroAdmin');
@@ -95,7 +96,7 @@ router.get('/me/export', verifyToken, async (req, res) => {
     const parentalPin = await User.findById(req.user.id).select('parental.pinHash').lean();
     const temPin = !!(parentalPin && parentalPin.parental && parentalPin.parental.pinHash);
 
-    const [votes, seriesVotes, favorites, channels, readingProgress, pushSubscriptions, superReaderContributions, portalMessages, sinalizacoes] = await Promise.all([
+    const [votes, seriesVotes, favorites, channels, readingProgress, pushSubscriptions, superReaderContributions, portalMessages, sinalizacoes, bilhetes] = await Promise.all([
       Vote.find({ userId: req.user.id }).lean(),
       SeriesVote.find({ userId: req.user.id }).lean(),
       Favorite.find({ userId: req.user.id }).lean(),
@@ -120,6 +121,8 @@ router.get('/me/export', verifyToken, async (req, res) => {
       // null via o Map montado abaixo, padrão superReaderContributions acima
       // não serve aqui por isso).
       Sinalizacao.find({ userId: req.user.id }).select('seriesId motivo descricao createdAt').lean(),
+      // Fase 7, frente C: bilhetes de cinema comprados (LGPD: dado do titular).
+      BilheteCinema.find({ userId: req.user.id }).select('seriesId amountCents currency status createdAt').populate('seriesId', 'title').lean(),
     ]);
 
     const titulosSinalizadas = sinalizacoes.length
@@ -181,6 +184,13 @@ router.get('/me/export', verifyToken, async (req, res) => {
       // titular (mesma lógica das keys de push acima). seriesTitle vem de
       // populate; série apagada vira null (mesmo padrão de
       // routes/superReader.js GET /me) — não explode o export.
+      bilhetesDeCinema: bilhetes.map(b => ({
+        seriesTitle: b.seriesId?.title ?? null,
+        amountCents: b.amountCents,
+        currency: b.currency,
+        status: b.status,
+        createdAt: b.createdAt,
+      })),
       superReaderContributions: superReaderContributions.map(c => ({
         seriesTitle: c.seriesId?.title ?? null,
         amountCents: c.amountCents,
@@ -421,6 +431,9 @@ router.delete('/me', verifyToken, async (req, res) => {
       // não por usuário). Anonimiza (userId: null) em vez de deletar — sem o
       // vínculo pessoal, deixa de ser dado pessoal (LGPD).
       SuperReaderContribution.updateMany({ userId }, { $set: { userId: null } }),
+      // Bilhete de Cinema (Fase 7, frente C): mesmo tratamento. Anonimizado,
+      // deixa de dar acesso a alguém e continua no relatório de repasse.
+      BilheteCinema.updateMany({ userId }, { $set: { userId: null } }),
       // Mensagens do portal autoradas pelo usuário são comunicação privada
       // dele — apagadas. As do EDITOR na mesma thread ficam (autoria do
       // editor, não dele) — preservam o histórico do canal para o admin/

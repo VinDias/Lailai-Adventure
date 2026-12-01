@@ -84,3 +84,10 @@ AdminDashboard (modal de canais de áudio)
 ## `midiaPorIdiomaService.js` (Fase 7, frente B)
 
 Legendas e capas por idioma. `paraWebVtt` (SRT/VTT em UTF-8, até 1 MB, exige linha de horário), `salvarLegenda`/`removerLegenda` (um update por idioma, nunca a lista inteira: quatro idiomas enviados juntos ficam os quatro), `salvarCapaDoEpisodio`/`removerCapaDoEpisodio`, `salvarCapaDaObra`/`removerCapaDaObra`. Guarda de dono DENTRO do update (um "Enviar para aprovação" no meio do envio não é atropelado: 409 e o arquivo sai do Bunny). Nome novo a cada envio; o arquivo substituído é apagado do Bunny. `exclusaoAutorService` apaga também esses arquivos ao excluir episódio ou obra.
+
+---
+
+## `bilheteService.js` (Fase 7, frente C: Bilhete de Cinema)
+
+Regras no comentário do topo do arquivo. Resumo: só obra fechada com preço (R$ 1 a R$ 500, centavos inteiros); sessão `mode: 'payment'` em BRL com `__setStripeForTests` (mesmo molde do Super Reader); `registrarCompra` (webhook; valor de `amount_total`, 80/20 congelado, upsert por sessão); acesso por `utils/bilhete.js::temBilheteAtivo`, consultado por `utils/autorizacaoConteudo.js` DEPOIS de a obra estar publicada (despublicar corta, republicar devolve); `avisarSaidasProximas` (e-mail a quem comprou, 15 dias antes de `licencaAte`, uma vez por data, reivindicado antes de enviar; nunca despublica; varredura de 6 em 6 horas em `server.js`); `revogarBilhete` (idempotente) e `revogarPorEstorno(charge)`, chamado pelo webhook `charge.refunded` (estorno total bloqueia o acesso; parcial não; ver `routes/CONTEXT.md`). `buildBilheteSummary` também devolve `estornos` do mês (e quanto é de compra de mês anterior).
+`royaltyReportService.buildBilheteSummary` soma o repasse. `emailService.sendAvisoSaidaDeObra` é o e-mail.

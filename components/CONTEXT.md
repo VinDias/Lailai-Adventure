@@ -131,3 +131,9 @@ O `WebtoonReader` entra em tela cheia no celular (`hooks/useTelaCheiaNaLeitura.t
 - `MidiaPorIdioma.tsx`: janela de legendas e capas por idioma (admin: botão no episódio e na obra do Gerenciar Conteúdo; autor: Meu Estúdio, obra e capítulo em rascunho). Mostra a mensagem do servidor quando recusa (ex.: capítulo no ar).
 - `VerticalPlayer.tsx`: seletor de legendas (idioma da interface pré-selecionado se houver legenda nele; texto buscado com o login e entregue ao `<track>` como Blob) e tela cheia automática via `hooks/useTelaCheiaNaLeitura.ts` (a mesma do leitor de quadrinhos: só toque, página inteira, recusa tenta de novo no 1º toque, voltar do Android fecha). Com a página em tela cheia o botão de tela cheia some.
 - Capas por idioma: `utils/capaPorIdioma.ts` (`capaDaObra`, `capaDoEpisodio`: capa do idioma ou a original) usadas em HQCine, VFilm, HiQua, AgendaView, SearchOverlay, MyFavorites, CanalPublico e ContinueCarousel.
+
+## Fase 7, frente C (Bilhete de Cinema)
+
+- `ConteudoBloqueado.tsx`: para quem tem conta e não assina, mostra "Comprar o bilhete desta obra" quando o 403 (ou a obra da lista, `utils/videoDoEpisodio.ts::ofertaDeBilhete`) traz `obra.bilhete`. O clique chama `api.criarSessaoBilhete` e vai ao checkout do Stripe.
+- `SeloOriginal.tsx` (selo nas listas e no detalhe de HQCine, VFilm e HiQua), `BilheteThanks.tsx` (volta de `?bilhete=success`, `utils/bilheteReturn.ts`), campos do bilhete no editar obra do `Admin/AdminDashboard.tsx` (`utils/bilheteForm.ts`) e bloco do repasse no `Admin/RoyaltiesPanel.tsx`.
+- `LegalPolicy.tsx`: Termos de Uso com a cláusula 6 do Bilhete de Cinema (Fase 7 C5, escrita em 30/11/2026; o texto jurídico deve ser revisado pelo cliente).

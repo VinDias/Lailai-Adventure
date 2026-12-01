@@ -338,6 +338,60 @@ const RoyaltiesPanel: React.FC = () => {
             )}
           </div>
 
+          {/* Bilhete de Cinema (Fase 7, frente C) — compra avulsa de obra fechada, fora do pool */}
+          <div data-testid="royalties-bilhete" className="rounded-3xl border border-amber-500/30 bg-amber-500/5 p-6 mb-8">
+            <div className="flex items-center gap-3 mb-1">
+              <Gift size={20} className="text-amber-400" />
+              <h3 className="text-xl font-black tracking-tight">Bilhete de Cinema — direto ao autor</h3>
+            </div>
+            <p className="text-[11px] text-zinc-500 font-bold mb-6">
+              Compra avulsa de obra fechada (80% autor / 20% plataforma), separada do pool e do fechamento acima. Bilhete estornado não conta.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-5">
+                <p className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-2">Repassado a autores (80%)</p>
+                <p className="text-xl font-black text-amber-400">{brlCents(report.bilhete?.totalAutorCents ?? 0)}</p>
+              </div>
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-5">
+                <p className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-2">Plataforma (20%)</p>
+                <p className="text-xl font-black text-amber-400">{brlCents(report.bilhete?.totalPlataformaCents ?? 0)}</p>
+              </div>
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-5">
+                <p className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-2">Bilhetes no período</p>
+                <p className="text-xl font-black">{report.bilhete?.totalCompras ?? 0}</p>
+              </div>
+            </div>
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border-color)] text-[10px] font-black text-zinc-500 uppercase tracking-widest">
+                    <th className="text-left px-6 py-4">Canal</th>
+                    <th className="text-right px-6 py-4">Bilhetes</th>
+                    <th className="text-right px-6 py-4">Valor do autor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(!report.bilhete?.porCanal || report.bilhete.porCanal.length === 0) && (
+                    <tr><td colSpan={3} className="px-6 py-8 text-center text-zinc-600 font-bold text-xs uppercase tracking-widest">Sem bilhetes no período</td></tr>
+                  )}
+                  {report.bilhete?.porCanal?.map((c: any) => (
+                    <tr key={c.channelId || 'sem-canal'} className="border-b border-[var(--border-color)] last:border-0">
+                      <td className="px-6 py-4 font-bold">{c.channelName ?? '(canal removido)'}</td>
+                      <td className="px-6 py-4 text-right font-black">{c.compras}</td>
+                      <td className="px-6 py-4 text-right font-black text-amber-400">{brlCents(c.autorCents)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {(report.bilhete?.estornos?.quantidade ?? 0) > 0 && (
+              <p data-testid="bilhete-estornos" className="text-amber-500 text-xs font-bold mt-3">
+                Estornos feitos neste mês: {report.bilhete.estornos.quantidade} ({brlCents(report.bilhete.estornos.autorCents)} do autor saiu do repasse).
+                {report.bilhete.estornos.deMesAnterior.quantidade > 0 && ` Destes, ${report.bilhete.estornos.deMesAnterior.quantidade} são de compras de meses anteriores (${brlCents(report.bilhete.estornos.deMesAnterior.autorCents)}): o repasse daquele mês já fechado precisa de desconto.`}
+              </p>
+            )}
+          </div>
+
           {/* Integridade + histórico */}
           <div className="flex items-start gap-6 flex-wrap">
             <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-6 flex-1 min-w-[280px]">

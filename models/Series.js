@@ -64,6 +64,18 @@ const SeriesSchema = new mongoose.Schema({
   content_type: { type: String, enum: ['hqcine', 'vcine', 'hiqua'], required: true },
   order_index: { type: Number, default: 0 },
   isPublished: { type: Boolean, default: false },
+  // Fase 7, frente C (Bilhete de Cinema). Tudo opcional; só admin escreve
+  // (services/bilheteService.js valida). `isFechada`: a obra está completa,
+  // só obra fechada vende bilhete. `bilhetePrecoCents`: preço do bilhete em
+  // centavos de real; null = a obra não vende bilhete. `isOriginal`: selo
+  // "Lorflux Original" (obra própria, não sai do catálogo). `licencaAte`: fim
+  // do contrato de obra licenciada (nunca em Original); 15 dias antes quem
+  // comprou o bilhete é avisado, uma vez (`avisoSaidaEnviadoEm`).
+  isFechada: { type: Boolean, default: false },
+  bilhetePrecoCents: { type: Number, default: null },
+  isOriginal: { type: Boolean, default: false },
+  licencaAte: { type: Date, default: null },
+  avisoSaidaEnviadoEm: { type: Date, default: null },
   // Classificação sugerida pelo ilustrador no portal (Fase 5 Bloco 1) — vira
   // oficial (content_rating) só no Bloco 2.
   content_rating_sugerida: { type: String, enum: ['kids', 'teen', 'young'], default: null },

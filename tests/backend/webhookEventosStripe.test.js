@@ -55,4 +55,9 @@ describe('webhook do Stripe — eventos tratados x eventos declarados', () => {
     expect(eventosTratadosNaRota()).toContain('invoice.paid');
     expect(EVENTOS_ESPERADOS).toContain('invoice.paid');
   });
+
+  it('charge.refunded, que bloqueia o Bilhete de Cinema estornado, está tratado e declarado', () => {
+    expect(eventosTratadosNaRota()).toContain('charge.refunded');
+    expect(EVENTOS_ESPERADOS).toContain('charge.refunded');
+  });
 });

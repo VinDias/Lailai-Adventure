@@ -10,6 +10,7 @@ import ProgressBar from './ProgressBar';
 import { isPremiumActive } from '../utils/premium';
 import { useT, useI18n } from '../contexts/I18nContext';
 import { capaDaObra, capaDoEpisodio } from '../utils/capaPorIdioma';
+import SeloOriginal from './SeloOriginal';
 import { localizeSeries } from '../i18n/localizeContent';
 import SuperReaderButton from './SuperReaderButton';
 import SinalizarButton from './SinalizarButton';
@@ -223,6 +224,7 @@ const HQCine: React.FC<HQCineProps> = ({ user, onOpen, focusSeriesId, onFocusCon
           <div key={s._id} onClick={() => handleOpenSeries(s)} className="group cursor-pointer">
             <div className="aspect-[9/16] bg-black rounded-[2.5rem] overflow-hidden relative ring-1 ring-white/5 transition-all group-hover:scale-[1.02] shadow-2xl">
               <ImageWithFallback src={capaDaObra(s, lang)} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
+              {s.isOriginal && <SeloOriginal className="absolute top-5 left-5" />}
               <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" />
               <div className="absolute bottom-6 left-6 right-6">
                 <h3 className="text-lg font-black text-white leading-tight drop-shadow-lg">{s.title}</h3>
@@ -247,6 +249,7 @@ const HQCine: React.FC<HQCineProps> = ({ user, onOpen, focusSeriesId, onFocusCon
               <div className="flex-1">
                 <h2 className="text-6xl font-black text-white mb-6 tracking-tighter italic">Original</h2>
                 <h3 className="text-4xl font-black text-white mb-4">{selectedSeries.title}</h3>
+                {selectedSeries.isOriginal && <div className="mb-4"><SeloOriginal /></div>}
                 {channelInfo && (
                   <button
                     type="button"

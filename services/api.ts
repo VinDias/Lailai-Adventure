@@ -621,7 +621,7 @@ class ApiService {
     });
   }
 
-  async updateSeries(id: string, data: Partial<{ title: string; genre: string; description: string; isPremium: boolean; channelId: string; isPublished: boolean; releaseDay: number | null; tags: string[]; content_rating: 'kids' | 'teen' | 'young' | null }>) {
+  async updateSeries(id: string, data: Partial<{ title: string; genre: string; description: string; isPremium: boolean; channelId: string; isPublished: boolean; releaseDay: number | null; tags: string[]; content_rating: 'kids' | 'teen' | 'young' | null; isFechada: boolean; bilhetePrecoCents: number | null; isOriginal: boolean; licencaAte: string | null }>) {
     return this.request<any>(`/content/series/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data)
@@ -858,6 +858,16 @@ class ApiService {
       method: 'PATCH',
       body: JSON.stringify({ webtoonLanguageLabels })
     });
+  }
+
+  // ─── Bilhete de Cinema (Fase 7, frente C) ───────────────────────────────────
+
+  async criarSessaoBilhete(seriesId: string): Promise<{ url: string }> {
+    return this.request<{ url: string }>('/bilhete/create-session', { method: 'POST', body: JSON.stringify({ seriesId }) });
+  }
+
+  async getMeusBilhetes() {
+    return this.request<{ bilhetes: any[] }>('/bilhete/me');
   }
 
   // ─── Legendas e capas por idioma (Fase 7, frente B) ─────────────────────────

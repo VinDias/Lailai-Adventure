@@ -11,6 +11,13 @@ import type { MotivoBloqueio } from '../components/ConteudoBloqueado';
  * adiante, o player receberia um vídeo sem bunnyVideoId e sem video_url e
  * ficaria em tela preta, em vez de convidar a criar conta ou assinar.
  */
+/** Oferta do Bilhete de Cinema da obra (só obra fechada com preço). */
+export function ofertaDeBilhete(series: any): { bilhete?: { seriesId: string; priceCents: number } } {
+  if (!series || series.isFechada !== true) return {};
+  if (!Number.isInteger(series.bilhetePrecoCents) || series.bilhetePrecoCents <= 0) return {};
+  return { bilhete: { seriesId: String(series._id ?? series.id), priceCents: series.bilhetePrecoCents } };
+}
+
 export function videoDoEpisodio(ep: any, series: any, type: 'hqcine' | 'vcine', duracao: number): Video {
   return {
     id: (ep._id || ep.id)?.toString(),
@@ -29,7 +36,7 @@ export function videoDoEpisodio(ep: any, series: any, type: 'hqcine' | 'vcine', 
     hlsAudioLabels: ep.hlsAudioLabels,
     legendas: Array.isArray(ep.subtitles) ? ep.subtitles.map((l: any) => l.language).filter(Boolean) : undefined,
     ...(ep.bloqueio
-      ? { bloqueio: { motivo: ep.bloqueio as MotivoBloqueio, obra: { title: series.title, cover_image: series.cover_image } } }
+      ? { bloqueio: { motivo: ep.bloqueio as MotivoBloqueio, obra: { title: series.title, cover_image: series.cover_image, ...ofertaDeBilhete(series) } } }
       : {}),
   };
 }

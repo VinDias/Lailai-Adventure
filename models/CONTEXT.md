@@ -190,3 +190,10 @@ O CASO da Fila de Revisão — a unidade com que o curador trabalha. Guarda **s�
 - Todos os models usam **Mongoose** com **CommonJS** (`module.exports`)
 - O banco de dados é configurado via `MONGO_URI` no `.env`
 - Nenhuma migração formal — o Mongoose aplica o schema automaticamente
+
+---
+
+## Fase 7: Bilhete de Cinema e mídia por idioma
+
+- `BilheteCinema`: userId (null = anonimizado pela exclusão de conta), seriesId, channelId congelado, amountCents, authorShareCents (80%) e platformShareCents congelados, stripeSessionId único, stripePaymentIntentId, period, `status` ativo|revogado. Só o webhook cria.
+- `Series`: `isFechada`, `bilhetePrecoCents`, `isOriginal`, `licencaAte`, `avisoSaidaEnviadoEm` (frente C) e `coverByLang` (frente B). `Episode`: `subtitles[]` e `thumbnailByLang` (frente B).

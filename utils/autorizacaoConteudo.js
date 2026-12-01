@@ -15,6 +15,7 @@
 const { serieVisivelPara } = require('./parentalFilter');
 const { assinaturaAtivaDoUsuario } = require('./assinatura');
 const { isAdminUser } = require('./ownership');
+const { temBilheteAtivo } = require('./bilhete');
 const Channel = require('../models/Channel');
 
 /** Dono do canal da obra enxerga a própria obra, inclusive paga. */
@@ -43,11 +44,22 @@ async function autorizarConteudo(user, { serie, episodio } = {}) {
   if (await ehDonoDaObra(user, serie)) return { ok: true };
 
   if (!user) return { ok: false, motivo: 'login_necessario' };
+  // Fase 7, frente C: o Bilhete de Cinema libera a obra comprada, para quem
+  // não assina. Vale só enquanto a obra está no catálogo (a publicação foi
+  // conferida antes, em cada rota) e se o bilhete não foi revogado.
+  if (await temBilheteAtivo(user.id, serie._id)) return { ok: true };
   if (!(await assinaturaAtivaDoUsuario(user.id))) {
     return { ok: false, motivo: 'assinatura_necessaria' };
   }
 
   return { ok: true };
+}
+
+/** Oferta de bilhete da obra, ou null: só obra fechada com preço definido. */
+function ofertaDeBilhete(serie) {
+  if (!serie || serie.isFechada !== true) return null;
+  if (!Number.isInteger(serie.bilhetePrecoCents) || serie.bilhetePrecoCents <= 0) return null;
+  return { seriesId: String(serie._id), priceCents: serie.bilhetePrecoCents };
 }
 
 /**
@@ -63,7 +75,14 @@ function responderBloqueio(res, motivo, serie) {
   return res.status(403).json({
     error: mensagens[motivo],
     code: motivo,
-    obra: serie ? { title: serie.title, cover_image: serie.cover_image } : undefined,
+    obra: serie
+      ? {
+          title: serie.title,
+          cover_image: serie.cover_image,
+          // Fase 7, frente C: o convite pode oferecer o bilhete da obra.
+          ...(ofertaDeBilhete(serie) ? { bilhete: ofertaDeBilhete(serie) } : {}),
+        }
+      : undefined,
   });
 }
 

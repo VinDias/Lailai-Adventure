@@ -35,7 +35,7 @@ export interface Video {
   legendas?: string[];
   // Veio da LISTA de episódios: o servidor já disse que este viewer não pode
   // assistir e mandou o item sem mídia (utils/videoDoEpisodio.ts).
-  bloqueio?: { motivo: 'login_necessario' | 'assinatura_necessaria'; obra?: { title?: string; cover_image?: string } };
+  bloqueio?: { motivo: 'login_necessario' | 'assinatura_necessaria'; obra?: { title?: string; cover_image?: string; bilhete?: { seriesId: string; priceCents: number } } };
 }
 
 export interface Webtoon {
@@ -178,6 +178,13 @@ export interface Series {
   // detalhe abre CanalPublico — Fase 5 Bloco 1, Task 10). Ausente em obras
   // sem canal vinculado.
   channelId?: string;
+  // Fase 7, frente B: capa por idioma (sem a do idioma vale `cover_image`).
+  coverByLang?: Partial<Record<'pt' | 'en' | 'es' | 'zh', string>>;
+  // Fase 7, frente C (Bilhete de Cinema).
+  isOriginal?: boolean;
+  isFechada?: boolean;
+  bilhetePrecoCents?: number | null;
+  licencaAte?: string | null;
 }
 
 // Fix: Export missing Chapter type

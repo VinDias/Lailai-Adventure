@@ -12,7 +12,7 @@ const RoyaltyPeriod = require('../models/RoyaltyPeriod');
 // ilustrador (routes/portal.js) precisa das MESMAS agregações. Comportamento
 // idêntico: só mudou o endereço das funções (mesma lógica, mesmos campos).
 const AdsenseReceita = require('../models/AdsenseReceita');
-const { parsePeriod, buildReport, buildSuperReaderSummary, buildAdsenseSummary } = require('../services/royaltyReportService');
+const { parsePeriod, buildReport, buildSuperReaderSummary, buildAdsenseSummary, buildBilheteSummary } = require('../services/royaltyReportService');
 
 router.use(verifyToken, requireAdmin);
 
@@ -33,8 +33,18 @@ router.get('/report', async (req, res) => {
       totalApoios: srSummary.totalApoios,
     };
     const adsense = await buildAdsenseSummary(req.query.period, report);
+    // Fase 7, frente C: repasse do Bilhete de Cinema (80% ao autor), fora do
+    // pool, no mesmo molde do Super Reader.
+    const bs = await buildBilheteSummary(req.query.period);
+    const bilhete = {
+      porCanal: bs.porCanal.map(({ channelId, channelName, compras, autorCents }) => ({ channelId, channelName, compras, autorCents })),
+      totalAutorCents: bs.totalAutorCents,
+      totalPlataformaCents: bs.totalPlataformaCents,
+      totalCompras: bs.totalCompras,
+      estornos: bs.estornos,
+    };
     const closed = await RoyaltyPeriod.findOne({ period: req.query.period }).lean();
-    res.json({ period: req.query.period, ...report, superReader, adsense, closedPeriod: closed || null });
+    res.json({ period: req.query.period, ...report, superReader, bilhete, adsense, closedPeriod: closed || null });
   } catch (err) {
     logger.error('[Royalties] GET /report', err);
     res.status(500).json({ error: 'Erro ao montar o relatório.' });
@@ -178,6 +188,17 @@ router.get('/export.csv', async (req, res) => {
       lines.push(`${c.channelName.replace(/;/g, ',')};${(c.autorCents / 100).toFixed(2)}`);
     }
     lines.push(`TOTAL;${(ads.autorCents / 100).toFixed(2)};plataforma ${(ads.plataformaCents / 100).toFixed(2)};receita ${(ads.receitaCents / 100).toFixed(2)}`);
+    // Bilhete de Cinema (Fase 7, frente C): 80% autor / 20% plataforma.
+    const bs = await buildBilheteSummary(req.query.period);
+    lines.push('');
+    lines.push('Bilhete de Cinema (80% ao autor)');
+    lines.push('canal;compras;autor;plataforma');
+    for (const c of bs.porCanal) {
+      const nome = (c.channelName ?? '(canal removido)').replace(/;/g, ',');
+      lines.push(`${nome};${c.compras};${(c.autorCents / 100).toFixed(2)};${(c.plataformaCents / 100).toFixed(2)}`);
+    }
+    lines.push(`TOTAL;${bs.totalCompras};${(bs.totalAutorCents / 100).toFixed(2)};${(bs.totalPlataformaCents / 100).toFixed(2)}`);
+    lines.push(`Estornos do mes;${bs.estornos.quantidade};autor ${(bs.estornos.autorCents / 100).toFixed(2)};de meses anteriores ${bs.estornos.deMesAnterior.quantidade} (autor ${(bs.estornos.deMesAnterior.autorCents / 100).toFixed(2)})`);
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="royalties-${req.query.period}.csv"`);

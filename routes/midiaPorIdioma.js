@@ -54,7 +54,7 @@ router.get('/episodios/:id/legendas/:idioma', optionalAuth, async (req, res) => 
     let episode;
     try {
       episode = await Episode.findById(req.params.id)
-        .populate('seriesId', 'title cover_image content_type isPublished channelId content_rating tags isPremium')
+        .populate('seriesId', 'title cover_image content_type isPublished channelId content_rating tags isPremium isFechada bilhetePrecoCents')
         .lean();
     } catch (e) {
       if (e.name === 'CastError') return res.status(404).json({ error: 'Legenda não encontrada.' });
