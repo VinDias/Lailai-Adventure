@@ -27,6 +27,8 @@ const { podeVerRascunho } = require('../utils/ownership');
 const { autorizarConteudo, responderBloqueio } = require('../utils/autorizacaoConteudo');
 const servico = require('../services/midiaPorIdiomaService');
 
+const LEGENDA_TIMEOUT_MS = 5000;
+
 function responderErro(res, err, contexto) {
   if (err.status) return res.status(err.status).json({ error: err.message });
   logger.error(`[MidiaPorIdioma] ${contexto}`, err);
@@ -75,12 +77,25 @@ router.get('/episodios/:id/legendas/:idioma', optionalAuth, async (req, res) => 
     const legenda = (episode.subtitles || []).find(s => s.language === req.params.idioma);
     if (!legenda || !bunnyStorage.caminhoDaUrl(legenda.url)) return res.status(404).json({ error: 'Legenda não encontrada.' });
 
-    const r = await fetch(legenda.url);
-    if (!r.ok) {
-      logger.error(`[MidiaPorIdioma] CDN respondeu ${r.status} para a legenda ${req.params.id}/${req.params.idioma}`);
+    // Tempo limite (cabeçalho E corpo): o servidor é um processo único e um CDN
+    // que não responde não pode prender o leitor para sempre.
+    const limiteMs = Number(process.env.LEGENDA_FETCH_TIMEOUT_MS) || LEGENDA_TIMEOUT_MS;
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), limiteMs);
+    let texto;
+    try {
+      const r = await fetch(legenda.url, { signal: controle.signal });
+      if (!r.ok) {
+        logger.error(`[MidiaPorIdioma] CDN respondeu ${r.status} para a legenda ${req.params.id}/${req.params.idioma}`);
+        return res.status(502).json({ error: 'Não foi possível carregar a legenda agora.' });
+      }
+      texto = await r.text();
+    } catch (e) {
+      logger.error(`[MidiaPorIdioma] CDN ${controle.signal.aborted ? `sem resposta em ${limiteMs} ms` : 'inacessível'} para a legenda ${req.params.id}/${req.params.idioma}`, e && e.message);
       return res.status(502).json({ error: 'Não foi possível carregar a legenda agora.' });
+    } finally {
+      clearTimeout(relogio);
     }
-    const texto = await r.text();
     res.set('Content-Type', 'text/vtt; charset=utf-8');
     res.set('Cache-Control', 'private, max-age=300');
     res.send(texto);
