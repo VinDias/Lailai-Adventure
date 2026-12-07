@@ -2,6 +2,7 @@
 import API_URL from '../config/api';
 import { getAnonymousId } from '../utils/anonymousId';
 import { escolherAnuncio } from '../utils/escolherAnuncio';
+import { estaNoAppAndroid } from '../utils/appAndroid';
 
 /** Edição de um episódio publicado, sem os painéis (services/revisaoEpisodioService.js `resumo`). */
 /** Resposta de DELETE /api/portal/episodios/:id e /series/:id. */
@@ -863,6 +864,9 @@ class ApiService {
   // ─── Bilhete de Cinema (Fase 7, frente C) ───────────────────────────────────
 
   async criarSessaoBilhete(seriesId: string): Promise<{ url: string }> {
+    // Dentro do app da Play nao se vende o bilhete (regra da loja): nenhuma
+    // requisicao de checkout sai, mesmo que a UI seja chamada por engano.
+    if (estaNoAppAndroid()) throw new Error('Bilhete indisponivel neste app.');
     return this.request<{ url: string }>('/bilhete/create-session', { method: 'POST', body: JSON.stringify({ seriesId }) });
   }
 
