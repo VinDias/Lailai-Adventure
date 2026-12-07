@@ -243,7 +243,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
     }
 
     // Estorno feito no painel do Stripe (Fase 7, frente C): se for o pagamento
-    // de um Bilhete de Cinema e o estorno for total, o acesso daquela compra é
+    // de um Bilhete de Cinema e houver estorno (parcial ou total), o acesso daquela compra é
     // bloqueado sozinho e ela sai do repasse. Idempotente (reenvio não muda
     // nada) e só chega aqui com assinatura conferida. Cobrança que não é de
     // bilhete (Premium, Super Reader) passa direto.
@@ -258,7 +258,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
         logger.warn('[Bilhete] charge.refunded antes do checkout.session.completed; o Stripe vai reenviar.');
         return res.status(500).json({ error: 'Bilhete ainda não registrado; tente de novo.' });
       } else if (resultado.acao === 'parcial') {
-        logger.info(`[Bilhete] Estorno parcial do bilhete ${resultado.bilhete._id}: acesso mantido.`);
+        logger.info(`[Bilhete] Estorno parcial do pagamento em duplicidade ${resultado.bilhete._id}: nada muda.`);
       }
     }
 
