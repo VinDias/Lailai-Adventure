@@ -179,6 +179,21 @@ describe('compra dupla do bilhete (duas abas de checkout pagas)', () => {
     expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
   });
 
+  it('estorno PARCIAL do duplicado tambem NAO tira o acesso do bilhete bom', async () => {
+    const { serie, ep } = await criarObra();
+    const leitor = await criarLeitor();
+    await enviarWebhook(eventoPago(serie, leitor, 'cs_parcial_a'));
+    await enviarWebhook(eventoPago(serie, leitor, 'cs_parcial_b'));
+    const r = await enviarWebhook({
+      id: 'evt_refund_dup_parcial', type: 'charge.refunded',
+      data: { object: { id: 'ch_dup_p', payment_intent: 'pi_cs_parcial_b', amount: 650, amount_refunded: 200, refunded: false } },
+    });
+    expect(r.status).toBe(200);
+    expect((await BilheteCinema.findOne({ stripeSessionId: 'cs_parcial_a' }).lean()).status).toBe('ativo');
+    expect((await BilheteCinema.findOne({ stripeSessionId: 'cs_parcial_b' }).lean()).status).toBe('duplicado');
+    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
+  });
+
   it('bilhete revogado (estorno) nao impede comprar de novo; outro leitor e outra obra nao sao afetados', async () => {
     const { serie } = await criarObra();
     const outraObra = (await criarObra()).serie;
