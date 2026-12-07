@@ -79,6 +79,12 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
   const legendas = video.legendas ?? [];
   const [legendaAtiva, setLegendaAtiva] = useState<string | null>(null);
   const [faixasLegenda, setFaixasLegenda] = useState<Record<string, string>>({});
+  // O hls.js apaga as cues de TODAS as faixas de texto do <video> sempre que
+  // carrega a fonte ou (re)anexa a mídia (TimelineController._cleanTracks). Uma
+  // faixa que já estava no DOM nesse momento (legenda do idioma da pessoa,
+  // vinda do cache do navegador antes da URL assinada do vídeo) fica vazia para
+  // sempre. Subir esta geração remonta os <track> e o navegador relê o texto.
+  const [geracaoFaixas, setGeracaoFaixas] = useState(0);
   const faixasRef = useRef<Record<string, string>>({});
   const [telaCheiaDaPagina, setTelaCheiaDaPagina] = useState(false);
 
@@ -264,10 +270,12 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
       hls.on(Hls.Events.ERROR, (_, data) => {
         if (data.fatal) {
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
-          else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+          else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); setGeracaoFaixas(g => g + 1); }
         }
       });
       hlsRef.current = hls;
+      // loadSource/attachMedia acima já passaram por cima das faixas de legenda.
+      setGeracaoFaixas(g => g + 1);
     } else if (src.includes('.m3u8') && v.canPlayType('application/vnd.apple.mpegurl')) {
       v.src = src;
       v.addEventListener('loadedmetadata', () => {
@@ -319,7 +327,7 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
     for (let i = 0; i < lista.length; i++) {
       lista[i].mode = lista[i].language === legendaAtiva ? 'showing' : 'hidden';
     }
-  }, [legendaAtiva, faixasLegenda, showAd]);
+  }, [legendaAtiva, faixasLegenda, showAd, geracaoFaixas]);
 
   useEffect(() => () => {
     Object.values(faixasRef.current).forEach(u => { try { URL.revokeObjectURL(u); } catch { /* já liberado */ } });
@@ -448,7 +456,7 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
         onClick={() => { revealControls(); togglePlay(); }}
       >
         {legendas.filter(l => faixasLegenda[l]).map(l => (
-          <track key={l} kind="subtitles" srcLang={l} label={ROTULO_LEGENDA[l] ?? l} src={faixasLegenda[l]} default={l === legendaAtiva} />
+          <track key={`${l}-${geracaoFaixas}`} kind="subtitles" srcLang={l} label={ROTULO_LEGENDA[l] ?? l} src={faixasLegenda[l]} default={l === legendaAtiva} />
         ))}
       </video>
 
