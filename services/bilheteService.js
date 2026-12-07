@@ -23,8 +23,10 @@
  * ESTORNO AUTOMÁTICO (decisão do cliente em 30/11/2026): quando o estorno é
  * feito no painel do Stripe, o webhook `charge.refunded` chama
  * `revogarPorEstorno`, que bloqueia o acesso daquela compra sozinho e a tira do
- * repasse. Só o estorno TOTAL revoga (estorno parcial é gesto comercial e o
- * acesso fica). O evento precisa estar habilitado no endpoint do Stripe
+ * repasse. QUALQUER estorno, parcial ou total, revoga (decisão do cliente em
+ * 07/12/2026; antes só o total revogava). Exceção: o pagamento em duplicidade
+ * (status 'duplicado') nunca mexe no bilhete bom. O evento precisa estar
+ * habilitado no endpoint do Stripe
  * (scripts/verificarWebhookStripe.js confere), como aconteceu com o
  * `invoice.paid` (REGRESSOES.md 22/10/2026).
  */
@@ -264,9 +266,10 @@ async function revogarBilhete({ stripeSessionId, stripePaymentIntentId, motivo =
 /**
  * Trata o objeto `charge` de um evento `charge.refunded` do Stripe.
  * Devolve { acao, bilhete }:
- * - 'revogado': estorno total de um bilhete ativo; acesso bloqueado agora.
+ * - 'revogado': estorno (parcial ou total) de um bilhete ativo; acesso bloqueado agora.
  * - 'ja_revogado': reenvio do mesmo evento (ou outro estorno do mesmo pagamento); nada muda.
- * - 'parcial': estorno parcial; o acesso fica.
+ * - 'parcial': estorno PARCIAL do pagamento em duplicidade; só o devolvido
+ *   inteiro é marcado, e o bilhete bom segue ativo.
  * - 'duplicado_estornado': estorno total do pagamento em duplicidade (status
  *   'duplicado'); só registra, o bilhete bom segue ativo.
  * - 'sem_bilhete': a cobrança não é de um bilhete (Premium, Super Reader, outra).
@@ -283,8 +286,8 @@ async function revogarPorEstorno(charge) {
     return { acao: charge.metadata?.tipo === 'bilhete_cinema' ? 'bilhete_ainda_nao_gravado' : 'sem_bilhete', bilhete: null };
   }
   const total = charge.refunded === true || (Number.isFinite(charge.amount) && charge.amount > 0 && charge.amount_refunded >= charge.amount);
-  if (!total) return { acao: 'parcial', bilhete: existente };
   if (existente.status === 'duplicado') {
+    if (!total) return { acao: 'parcial', bilhete: existente };
     // O pagamento em duplicidade foi devolvido: so registra. O bilhete bom nao muda.
     if (existente.estornadoEm) return { acao: 'duplicado_estornado', bilhete: existente };
     const feito = await BilheteCinema.findOneAndUpdate(

@@ -624,14 +624,19 @@ describe('C7: estorno automático pelo webhook (charge.refunded)', () => {
     expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
   });
 
-  it('estorno PARCIAL não tira o acesso (gesto comercial)', async () => {
+  it('estorno PARCIAL também bloqueia o acesso à obra (decisão do cliente em 07/12/2026)', async () => {
     const { serie, ep } = await criarObra();
     const leitor = await criarLeitor();
     const b = await comprar(serie, leitor);
+    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
     const r = await enviarWebhook(estorno(b, { amount_refunded: 200, refunded: false }));
     expect(r.status).toBe(200);
-    expect((await BilheteCinema.findById(b._id).lean()).status).toBe('ativo');
-    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(200);
+    expect((await BilheteCinema.findById(b._id).lean()).status).toBe('revogado');
+    expect((await abrirEpisodio(ep, leitor.token)).status).toBe(403);
+    // outro estorno parcial do mesmo pagamento: nada muda
+    const primeira = await BilheteCinema.findById(b._id).lean();
+    expect((await enviarWebhook(estorno(b, { amount_refunded: 400, refunded: false }))).status).toBe(200);
+    expect(String((await BilheteCinema.findById(b._id).lean()).revogadoEm)).toBe(String(primeira.revogadoEm));
   });
 
   it('estornos parciais que somam o total (amount_refunded = amount) revogam', async () => {
