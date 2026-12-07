@@ -29,13 +29,27 @@ const BilheteCinemaSchema = new mongoose.Schema({
   stripeSessionId: { type: String, required: true, unique: true },
   stripePaymentIntentId: { type: String, default: null },
   period: { type: String, required: true }, // 'YYYY-MM' (UTC) do pagamento
-  status: { type: String, enum: ['ativo', 'revogado'], default: 'ativo' },
+  // 'duplicado': segundo pagamento da MESMA obra pelo mesmo usuario (duas abas
+  // de checkout pagas). Nao da acesso, nao entra no repasse e nao e "estorno":
+  // e dinheiro do leitor a devolver no Stripe (ver `registrarCompra`).
+  status: { type: String, enum: ['ativo', 'revogado', 'duplicado'], default: 'ativo' },
   revogadoEm: { type: Date, default: null },
   motivoRevogacao: { type: String, default: null },
+  duplicadoDe: { type: mongoose.Schema.Types.ObjectId, ref: 'BilheteCinema', default: null },
+  // Duplicado: quando o estorno do pagamento chegou (charge.refunded).
+  estornadoEm: { type: Date, default: null },
 }, { timestamps: true });
 
 // "Esta pessoa tem bilhete desta obra?" (porta de autorização, a cada leitura).
 BilheteCinemaSchema.index({ userId: 1, seriesId: 1, status: 1 });
+// Uma pessoa, uma obra, UM bilhete ativo: barreira do banco contra a compra
+// dupla (duas sessões de checkout pagas). Parcial: revogado, duplicado e conta
+// anonimizada (userId null) ficam de fora. CRIA-SE NO START (autoIndex); a
+// coleção é nova e vazia, então não há dado que impeça a criação.
+BilheteCinemaSchema.index(
+  { userId: 1, seriesId: 1 },
+  { unique: true, name: 'um_ativo_por_usuario_e_obra', partialFilterExpression: { status: 'ativo', userId: { $type: 'objectId' } } },
+);
 // Soma do relatório de repasse por canal e período.
 BilheteCinemaSchema.index({ channelId: 1, period: 1 });
 // Quem avisar quando a obra sai do catálogo.

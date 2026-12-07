@@ -296,6 +296,50 @@ describe('GET da legenda e lista de episódios seguem a porta do vídeo', () => 
     global.fetch = async () => ({ ok: false, status: 503, text: async () => '' });
     expect((await com(request(app).get(`${R}/episodios/${episode._id}/legendas/en`), admin)).status).toBe(502);
   });
+
+  // Achado da revisao de 07/12/2026: o fetch ao CDN nao tinha tempo limite. Num
+  // processo unico (pm2 fork, 1 instancia), CDN que nao responde prendia o
+  // leitor para sempre.
+  describe('CDN que nao responde', () => {
+    let tempoOriginal;
+    beforeEach(() => { tempoOriginal = process.env.LEGENDA_FETCH_TIMEOUT_MS; process.env.LEGENDA_FETCH_TIMEOUT_MS = '150'; });
+    afterEach(() => { if (tempoOriginal === undefined) delete process.env.LEGENDA_FETCH_TIMEOUT_MS; else process.env.LEGENDA_FETCH_TIMEOUT_MS = tempoOriginal; });
+
+    // fetch falso que obedece ao AbortSignal, como o de verdade
+    const pendurar = (signal) => new Promise((_, rejeitar) => {
+      if (!signal) return; // sem sinal nunca resolve: e o defeito
+      signal.addEventListener('abort', () => rejeitar(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    });
+
+    it('cabecalho nunca chega: responde 502 limpo dentro do prazo, sem pendurar', async () => {
+      const admin = auth.getToken('admin');
+      const { episode } = await criarEpisodio({ status: 'published', serieExtra: { isPublished: true } });
+      await subirLegenda(episode, 'en', admin);
+      global.fetch = (u, opts = {}) => pendurar(opts.signal);
+      const t0 = Date.now();
+      const r = await com(request(app).get(`${R}/episodios/${episode._id}/legendas/en`), admin);
+      expect(r.status).toBe(502);
+      expect(r.body.error).toMatch(/legenda/i);
+      expect(Date.now() - t0).toBeLessThan(2000);
+    }, 3000);
+
+    it('corpo trava no meio: tambem 502 no prazo', async () => {
+      const admin = auth.getToken('admin');
+      const { episode } = await criarEpisodio({ status: 'published', serieExtra: { isPublished: true } });
+      await subirLegenda(episode, 'en', admin);
+      global.fetch = async (u, opts = {}) => ({ ok: true, status: 200, text: () => pendurar(opts.signal) });
+      const r = await com(request(app).get(`${R}/episodios/${episode._id}/legendas/en`), admin);
+      expect(r.status).toBe(502);
+    }, 3000);
+
+    it('erro de rede (conexao recusada) tambem e 502, nao 500', async () => {
+      const admin = auth.getToken('admin');
+      const { episode } = await criarEpisodio({ status: 'published', serieExtra: { isPublished: true } });
+      await subirLegenda(episode, 'en', admin);
+      global.fetch = async () => { throw new TypeError('fetch failed'); };
+      expect((await com(request(app).get(`${R}/episodios/${episode._id}/legendas/en`), admin)).status).toBe(502);
+    });
+  });
 });
 
 describe('capas por idioma', () => {

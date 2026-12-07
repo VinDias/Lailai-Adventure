@@ -4,6 +4,7 @@ import { useT } from '../contexts/I18nContext';
 import ImageWithFallback from './ImageWithFallback';
 import { api } from '../services/api';
 import { formatarValorMonetario } from '../utils/currency';
+import { estaNoAppAndroid } from '../utils/appAndroid';
 
 /**
  * Tela de bloqueio de conteúdo (Fase 6, T2). O servidor passou a recusar
@@ -30,7 +31,12 @@ interface Props {
 const ConteudoBloqueado: React.FC<Props> = ({ motivo, obra, onCriarConta, onAssinar, onClose }) => {
   const t = useT();
   const precisaDeConta = motivo === 'login_necessario';
-  const bilhete = !precisaDeConta ? obra?.bilhete : undefined;
+  // Dentro do app da Play o bilhete NAO e vendido (a compra de conteudo digital
+  // la e pelo Play Billing; mandar ao checkout do Stripe e motivo de remocao da
+  // loja). O texto neutro nao cita preco, site nem outro lugar para comprar.
+  const noApp = estaNoAppAndroid();
+  const temOferta = !precisaDeConta && !!obra?.bilhete;
+  const bilhete = temOferta && !noApp ? obra?.bilhete : undefined;
   const [abrindo, setAbrindo] = useState(false);
   const [erroBilhete, setErroBilhete] = useState(false);
 
@@ -96,6 +102,12 @@ const ConteudoBloqueado: React.FC<Props> = ({ motivo, obra, onCriarConta, onAssi
           </button>
           {erroBilhete && <p role="alert" className="mt-2 text-xs font-bold text-rose-500">{t('bilhete.erro')}</p>}
         </div>
+      )}
+
+      {temOferta && noApp && (
+        <p data-testid="bilhete-indisponivel-no-app" className="w-full max-w-xs mt-4 text-xs text-zinc-500 font-bold">
+          {t('bilhete.indisponivelNoApp')}
+        </p>
       )}
 
       <button onClick={onClose} className="mt-4 text-xs font-black uppercase tracking-widest text-zinc-600 hover:text-zinc-400 transition-colors">

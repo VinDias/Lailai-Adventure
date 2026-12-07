@@ -204,22 +204,42 @@ async function registrarCompra(session) {
   const period = `${agora.getUTCFullYear()}-${String(agora.getUTCMonth() + 1).padStart(2, '0')}`;
   const paymentIntent = typeof session.payment_intent === 'string' ? session.payment_intent : (session.payment_intent?.id ?? null);
 
+  const dados = {
+    userId, seriesId, channelId, amountCents, currency: 'brl',
+    authorShareCents, platformShareCents,
+    stripeSessionId: session.id, stripePaymentIntentId: paymentIntent, period,
+  };
+  const gravar = (extra = {}) => BilheteCinema.findOneAndUpdate(
+    { stripeSessionId: session.id },
+    { $setOnInsert: { ...dados, ...extra } },
+    { upsert: true, new: true, setDefaultsOnInsert: true },
+  );
+  // Outro bilhete ATIVO da mesma pessoa e obra (de outra sessão)?
+  const outroAtivo = () => BilheteCinema.findOne({ userId, seriesId, status: 'ativo', stripeSessionId: { $ne: session.id } }).select('_id').lean();
+  // Segundo pagamento da mesma obra: NÃO vira acesso nem repasse, mas também não
+  // some. Fica gravado como 'duplicado' com o pagamento a devolver, e o erro no
+  // log chama atenção (o estorno é feito no painel do Stripe).
+  const gravarDuplicado = async (original) => {
+    const dup = await gravar({
+      status: 'duplicado',
+      duplicadoDe: original._id,
+      motivoRevogacao: `duplicado: o bilhete desta obra ja existia (${original._id}); estornar o pagamento ${paymentIntent || session.id} (R$ ${(amountCents / 100).toFixed(2)}) no Stripe`.slice(0, 200),
+    });
+    logger.error(`[Bilhete] COMPRA EM DUPLICIDADE: sessão ${session.id}, pagamento ${paymentIntent}, ${amountCents} centavos. O leitor já tinha o bilhete ${original._id}. ESTORNAR este pagamento no painel do Stripe.`);
+    return dup;
+  };
+
   try {
-    return await BilheteCinema.findOneAndUpdate(
-      { stripeSessionId: session.id },
-      {
-        $setOnInsert: {
-          userId, seriesId, channelId, amountCents, currency: 'brl',
-          authorShareCents, platformShareCents,
-          stripeSessionId: session.id, stripePaymentIntentId: paymentIntent, period,
-        },
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
-    );
+    const original = await outroAtivo();
+    if (original) return await gravarDuplicado(original);
+    return await gravar();
   } catch (err) {
     if (err.code === 11000) {
       const existente = await BilheteCinema.findOne({ stripeSessionId: session.id });
       if (existente) return existente;
+      // Perdeu a corrida para o índice único de bilhete ativo: o outro webhook gravou primeiro.
+      const original = await outroAtivo();
+      if (original) return gravarDuplicado(original);
     }
     throw err;
   }
@@ -247,6 +267,8 @@ async function revogarBilhete({ stripeSessionId, stripePaymentIntentId, motivo =
  * - 'revogado': estorno total de um bilhete ativo; acesso bloqueado agora.
  * - 'ja_revogado': reenvio do mesmo evento (ou outro estorno do mesmo pagamento); nada muda.
  * - 'parcial': estorno parcial; o acesso fica.
+ * - 'duplicado_estornado': estorno total do pagamento em duplicidade (status
+ *   'duplicado'); só registra, o bilhete bom segue ativo.
  * - 'sem_bilhete': a cobrança não é de um bilhete (Premium, Super Reader, outra).
  * - 'bilhete_ainda_nao_gravado': a cobrança é de bilhete (metadata) mas o
  *   `checkout.session.completed` ainda não chegou; quem chama responde 500 para
@@ -262,6 +284,16 @@ async function revogarPorEstorno(charge) {
   }
   const total = charge.refunded === true || (Number.isFinite(charge.amount) && charge.amount > 0 && charge.amount_refunded >= charge.amount);
   if (!total) return { acao: 'parcial', bilhete: existente };
+  if (existente.status === 'duplicado') {
+    // O pagamento em duplicidade foi devolvido: so registra. O bilhete bom nao muda.
+    if (existente.estornadoEm) return { acao: 'duplicado_estornado', bilhete: existente };
+    const feito = await BilheteCinema.findOneAndUpdate(
+      { _id: existente._id, estornadoEm: null },
+      { $set: { estornadoEm: new Date() } },
+      { new: true },
+    );
+    return { acao: 'duplicado_estornado', bilhete: feito || existente };
+  }
   if (existente.status === 'revogado') return { acao: 'ja_revogado', bilhete: existente };
 
   const bilhete = await revogarBilhete({ stripePaymentIntentId: pi, motivo: `estorno no Stripe (${charge.id || 'charge'})` });

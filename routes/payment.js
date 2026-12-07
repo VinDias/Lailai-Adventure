@@ -177,6 +177,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
           return res.json({ received: true });
         }
         const bilhete = await bilheteService.registrarCompra(session);
+        if (bilhete.status === 'duplicado') return res.json({ received: true }); // ja avisado em registrarCompra
         logger.info(`[Bilhete] Compra registrada: ${session.amount_total} ${session.currency} (obra ${session.metadata.seriesId})`);
         require('../services/recommendationService').dispararRecalculo(bilhete.seriesId, 'bilhete_cinema');
         return res.json({ received: true });
@@ -250,6 +251,8 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
       const resultado = await bilheteService.revogarPorEstorno(event.data.object);
       if (resultado.acao === 'revogado') {
         logger.info(`[Bilhete] Estorno recebido: bilhete ${resultado.bilhete._id} revogado.`);
+      } else if (resultado.acao === 'duplicado_estornado') {
+        logger.info(`[Bilhete] Pagamento em duplicidade ${resultado.bilhete._id} estornado; o bilhete bom segue ativo.`);
       } else if (resultado.acao === 'bilhete_ainda_nao_gravado') {
         // Responde erro de propósito: o Stripe reenvia, e na volta o bilhete já existe.
         logger.warn('[Bilhete] charge.refunded antes do checkout.session.completed; o Stripe vai reenviar.');
