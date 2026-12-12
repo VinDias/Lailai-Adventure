@@ -8,8 +8,12 @@
  * - o autor sobe a legenda de cada idioma no próprio rascunho, a troca
  *   apaga o arquivo antigo do Bunny, e dois idiomas enviados ao mesmo tempo
  *   ficam os dois (um update por idioma, nunca a lista inteira);
- * - outro autor recebe 404, sem login 401, episódio no ar ou em análise 403
- *   para o autor; admin mexe em qualquer um;
+ * - outro autor recebe 404, sem login 401, rascunho enviado para aprovação
+ *   403 para o autor; admin mexe em qualquer um. Desde a fase 8 (item 1), o
+ *   que o autor muda em obra no ar ou capítulo no ar de obra de vídeo vai
+ *   para a edição pendente e o ar não muda (fluxo inteiro em
+ *   tests/backend/edicaoPublicada.test.js); capítulo de quadrinhos no ar
+ *   continua 403;
  * - o GET da legenda segue a MESMA porta do vídeo: episódio pago sem direito
  *   não entrega o texto, e a lista de episódios não vaza a legenda de quem
  *   não pode assistir;
@@ -195,11 +199,11 @@ describe('legendas: quem pode e quem não pode', () => {
     expect((await ler(episode)).subtitles).toHaveLength(0);
   });
 
-  it('episódio no ar ou enviado para aprovação: autor 403; admin consegue', async () => {
+  it('episódio enviado para aprovação ou de quadrinhos no ar: autor 403; admin consegue', async () => {
     const autor = await criarAutor();
-    const noAr = await criarEpisodio({ canalId: autor.canal._id, status: 'published' });
+    const quadrinhoNoAr = await criarEpisodio({ canalId: autor.canal._id, status: 'published', serieExtra: { content_type: 'hiqua' } });
     const enviado = await criarEpisodio({ canalId: autor.canal._id, submittedAt: new Date() });
-    for (const { episode } of [noAr, enviado]) {
+    for (const { episode } of [quadrinhoNoAr, enviado]) {
       const r = await subirLegenda(episode, 'en', autor.token);
       expect(r.status).toBe(403);
       expect((await ler(episode)).subtitles).toHaveLength(0);
@@ -207,6 +211,19 @@ describe('legendas: quem pode e quem não pode', () => {
       expect(adm.status).toBe(200);
       expect((await ler(episode)).subtitles).toHaveLength(1);
     }
+  });
+
+  it('fase 8: episódio de vídeo no ar: a legenda do autor vai para a edição pendente e o ar não muda; admin grava direto', async () => {
+    const autor = await criarAutor();
+    const { episode } = await criarEpisodio({ canalId: autor.canal._id, status: 'published' });
+    const r = await subirLegenda(episode, 'en', autor.token);
+    expect(r.status).toBe(200);
+    expect(r.body.edicao).toMatchObject({ alvo: 'episodio', status: 'editando' });
+    expect(r.body.edicao.mudancas.legendas.en.url).toMatch(/legenda-en\.vtt$/);
+    expect((await ler(episode)).subtitles).toHaveLength(0);
+    const adm = await subirLegenda(episode, 'pt', auth.getToken('admin'));
+    expect(adm.status).toBe(200);
+    expect((await ler(episode)).subtitles.map(s => s.language)).toEqual(['pt']);
   });
 
   it('episódio que sai do rascunho no meio do envio: nada é gravado e o arquivo some do Bunny', async () => {
@@ -390,13 +407,19 @@ describe('capas por idioma', () => {
     expect(noBunny.size).toBe(0);
   });
 
-  it('obra no ar: autor 403, admin consegue; obra alheia 404', async () => {
+  it('obra no ar (fase 8): a capa do dono vai para a edição pendente e o ar não muda; enviada para aprovação 403; alheia 404; admin grava direto', async () => {
     const dono = await criarAutor();
     const outro = await criarAutor();
     const { series } = await criarEpisodio({ canalId: dono.canal._id, status: 'published' });
-    expect((await subirCapaObra(series, 'en', dono.token, await jpeg())).status).toBe(403);
+    const r = await subirCapaObra(series, 'en', dono.token, await jpeg());
+    expect(r.status).toBe(200);
+    expect(r.body.edicao.mudancas.capas.en).toMatch(/capa-en-.*\.jpg$/);
+    expect((await Series.findById(series._id).lean()).coverByLang.en).toBe('');
+    const naFila = await criarEpisodio({ canalId: dono.canal._id, serieExtra: { submittedAt: new Date() } });
+    expect((await subirCapaObra(naFila.series, 'en', dono.token, await jpeg())).status).toBe(403);
     expect((await subirCapaObra(series, 'en', outro.token, await jpeg())).status).toBe(404);
     expect((await subirCapaObra(series, 'en', auth.getToken('admin'), await jpeg())).status).toBe(200);
+    expect((await Series.findById(series._id).lean()).coverByLang.en).toMatch(/capa-en-.*\.jpg$/);
   });
 
   it('excluir o episódio e a obra apaga também as legendas e capas por idioma do Bunny', async () => {

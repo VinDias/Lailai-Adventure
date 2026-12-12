@@ -14,7 +14,8 @@
  *   para um clique errado, ou um pedido montado à mão, não tirar do ar o que
  *   os leitores estão lendo. Some do catálogo na hora.
  * - Sai da fila por construção: a fila lê `Series`/`Episode` com
- *   `submittedAt`, e a edição de publicado (`RevisaoEpisodio`) sai junto.
+ *   `submittedAt`, e as edições de publicado (`RevisaoEpisodio` e, desde a
+ *   fase 8, `EdicaoPublicada`) saem junto.
  * - Arquivos: do Bunny Storage saem os que SÓ o que foi excluído usava
  *   (`apagarUrlsSemUso`, a mesma regra dos itens 3, 6 e 7: nosso CDN e sem
  *   outro episódio, edição ou capa de obra usando); do Bunny Stream sai o
@@ -94,6 +95,11 @@ async function apagarEpisodios(episodios) {
   for (const id of ids) {
     await envio.cancelarAbertos(id).catch(e => logger.error(`[ExclusaoAutor] Envio aberto do episódio ${id} não cancelado`, e));
   }
+  // Edição de capítulo de vídeo no ar (fase 8, item 1): sai junto, com os
+  // arquivos que só ela usava. Antes de apagar o episódio, para o que está no
+  // ar nunca ser confundido com arquivo da edição.
+  await require('./edicaoPublicadaService').removerPorFiltro({ _id: { $in: ids } })
+    .catch(e => logger.error('[ExclusaoAutor] Edição pendente de capítulo não removida', e));
   // Edição de publicado (item 7): sai da fila junto.
   const revisoes = await RevisaoEpisodio.find({ _id: { $in: ids } }).select('panels thumbnail').lean();
   const urls = [...episodios.flatMap(urlsDe), ...revisoes.flatMap(urlsDe)];
@@ -174,6 +180,10 @@ async function excluirObra({ user, series, confirmacao }) {
     require('../models/CasoCuradoria').deleteMany({ seriesId: obra._id }),
     require('../models/SeriesScore').deleteMany({ seriesId: obra._id }),
   ]);
+  // Edição da obra no ar (fase 8, item 1): sai junto, com os arquivos que só
+  // ela usava.
+  await require('./edicaoPublicadaService').removerPorFiltro({ seriesId: obra._id })
+    .catch(e => logger.error('[ExclusaoAutor] Edição pendente da obra não removida', e));
   await Series.deleteOne({ _id: obra._id });
 
   // Só agora os arquivos: com a obra e os episódios fora do banco, o que

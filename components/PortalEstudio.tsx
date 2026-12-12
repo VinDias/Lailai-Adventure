@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Send } from 'lucide-react';
 import { api } from '../services/api';
-import type { RevisaoResumo } from '../services/api';
+import type { RevisaoResumo, EdicaoResumo } from '../services/api';
 import { useT } from '../contexts/I18nContext';
 import type { TFunction } from '../contexts/I18nContext';
 import { useCamadaVoltar } from '../utils/pilhaVoltar';
@@ -11,6 +11,7 @@ import ImageWithFallback from './ImageWithFallback';
 import EnvioPastaEpisodio from './EnvioEpisodio/EnvioPastaEpisodio';
 import GradePaineis from './EnvioEpisodio/GradePaineis';
 import MidiaPorIdioma from './MidiaPorIdioma';
+import { EdicaoPublicadoModal, LinhaDaEdicao } from './EdicaoPublicado';
 import EnvioVideoEpisodio from './EnvioEpisodio/EnvioVideoEpisodio';
 // Fonte ÚNICA dos 19 slugs do vocabulário fechado de tags (Fase 5 Bloco 2) —
 // MESMO JSON que o backend (utils/tagsVocabulario.js) e o TagsChipInput do
@@ -333,6 +334,69 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
     }
   }, []);
 
+  // Fase 8, item 1: edições de obra no ar e de capítulo de vídeo no ar
+  // (id da obra ou do capítulo -> resumo). Um pedido por obra no ar (e pela
+  // obra aberta); falha não derruba a lista.
+  const [edicoes, setEdicoes] = useState<Record<string, EdicaoResumo>>({});
+  const pedidosDeEdicao = useRef(new Map<string, Promise<void>>());
+  const carregarEdicoes = useCallback((seriesId: string) => {
+    const pedido = (async () => {
+      try {
+        const r = await api.getPortalEdicoes(seriesId);
+        setEdicoes(prev => {
+          const resto = Object.fromEntries(Object.entries(prev).filter(([, e]) => e.seriesId !== seriesId));
+          return { ...resto, ...Object.fromEntries((r?.edicoes ?? []).map(x => [x.id, x])) };
+        });
+      } catch {
+        // sem a linha de estado: o autor ainda edita, e o servidor responde
+      }
+    })();
+    pedidosDeEdicao.current.set(seriesId, pedido);
+    return pedido;
+  }, []);
+  const idsNoAr = seriesList.filter(x => x.isPublished).map(x => String(x._id)).join(',');
+  useEffect(() => {
+    if (!idsNoAr) return;
+    idsNoAr.split(',').forEach(id => { carregarEdicoes(id); });
+  }, [idsNoAr, carregarEdicoes]);
+  const guardarEdicao = (e: EdicaoResumo) => setEdicoes(prev => ({ ...prev, [e.id]: e }));
+  // As janelas de edição copiam o pendente ao abrir: só abrem depois que as
+  // edições da obra chegaram (aberta antes, mostraria o que está no ar como se
+  // nada estivesse pendente).
+  const abrirDepoisDasEdicoes = async (seriesId: string, abrir: () => void) => {
+    await (pedidosDeEdicao.current.get(seriesId) ?? carregarEdicoes(seriesId));
+    abrir();
+  };
+  const [edicaoFor, setEdicaoFor] = useState<{ alvo: 'obras' | 'episodios'; item: any } | null>(null);
+  const [edicaoOcupada, setEdicaoOcupada] = useState<string | null>(null);
+  const handleEnviarEdicao = async (alvo: 'obras' | 'episodios', id: string) => {
+    setEnvioErro(null);
+    setEnvioAviso(null);
+    setEdicaoOcupada(id);
+    try {
+      const r = await api.enviarEdicao(alvo, id);
+      guardarEdicao(r.edicao);
+      setEnvioAviso(t('edicao.enviada'));
+    } catch (err: any) {
+      setEnvioErro(err?.message || t('portal.errors.generic'));
+    } finally {
+      setEdicaoOcupada(null);
+    }
+  };
+  const handleDescartarEdicao = async (alvo: 'obras' | 'episodios', id: string) => {
+    if (!window.confirm(t('edicao.confirmarDescartar'))) return;
+    setEnvioErro(null);
+    setEdicaoOcupada(id);
+    try {
+      await api.descartarEdicao(alvo, id);
+      setEdicoes(prev => { const { [id]: _fora, ...resto } = prev; return resto; });
+    } catch (err: any) {
+      setEnvioErro(err?.message || t('portal.errors.generic'));
+    } finally {
+      setEdicaoOcupada(null);
+    }
+  };
+
   const carregarEpisodios = useCallback(async (seriesId: string) => {
     setEpisodesLoading(true);
     try {
@@ -344,7 +408,9 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
       setEpisodesLoading(false);
     }
     carregarRevisoes(seriesId);
-  }, [carregarRevisoes]);
+    // Obra fora do ar com capítulo de vídeo no ar: as edições ainda não vieram.
+    if (!pedidosDeEdicao.current.has(seriesId)) carregarEdicoes(seriesId);
+  }, [carregarRevisoes, carregarEdicoes]);
 
   const toggleSeries = (id: string) => {
     if (selectedSeriesId === id) { setSelectedSeriesId(null); return; }
@@ -489,7 +555,7 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
   // do navegador ao Bunny (components/EnvioEpisodio/EnvioVideoEpisodio).
   const [envioVideoFor, setEnvioVideoFor] = useState<any | null>(null);
   // Legendas e capas por idioma (Fase 7, frente B): obra ou capítulo em rascunho.
-  const [midiaFor, setMidiaFor] = useState<{ alvo: 'episodio' | 'obra'; item: any; deVideo: boolean } | null>(null);
+  const [midiaFor, setMidiaFor] = useState<{ alvo: 'episodio' | 'obra'; item: any; deVideo: boolean; emEdicao?: boolean } | null>(null);
   useCamadaVoltar(!!envioVideoFor, () => setEnvioVideoFor(null));
   const mudarEstadoDoVideo = (episodeId: string, estado: string) => {
     setEpisodesOfSelected(prev => prev.map(ep => (ep._id === episodeId ? { ...ep, videoEnvio: { ...(ep.videoEnvio ?? {}), estado } } : ep)));
@@ -977,6 +1043,37 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
                       </div>
                     )}
 
+                    {/* Fase 8, item 1: obra no ar. A mudança vai para a edição
+                        pendente e só vai ao ar depois da aprovação. */}
+                    {estado === 'publicada' && (
+                      <>
+                        <div className="flex gap-2 mt-3">
+                          <button
+                            data-testid={`portal-editar-publicada-${s._id}`}
+                            onClick={() => abrirDepoisDasEdicoes(String(s._id), () => setEdicaoFor({ alvo: 'obras', item: s }))}
+                            className="flex-1 py-2.5 bg-white/5 border border-white/10 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-white/10 transition-all"
+                          >
+                            {t('edicao.editarObra')}
+                          </button>
+                          <button
+                            data-testid={`portal-midia-obra-${s._id}`}
+                            onClick={() => abrirDepoisDasEdicoes(String(s._id), () => setMidiaFor({ alvo: 'obra', item: s, deVideo: false, emEdicao: true }))}
+                            className="flex-1 py-2.5 bg-white/5 border border-white/10 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-white/10 transition-all"
+                          >
+                            {t('midia.botaoObra')}
+                          </button>
+                        </div>
+                        <LinhaDaEdicao
+                          edicao={edicoes[String(s._id)]}
+                          ocupado={edicaoOcupada === String(s._id)}
+                          t={t}
+                          testid={`portal-edicao-${s._id}`}
+                          onEnviar={() => handleEnviarEdicao('obras', String(s._id))}
+                          onDescartar={() => handleDescartarEdicao('obras', String(s._id))}
+                        />
+                      </>
+                    )}
+
                     <div className="flex justify-end mt-2">
                       <button
                         type="button"
@@ -1053,6 +1150,37 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
                                         )}
                                       </div>
                                     )}
+                                  </div>
+                                )}
+                                {/* Fase 8, item 1: capítulo de vídeo no ar. Título,
+                                    sinopse, capa, capas e legendas por idioma vão
+                                    para a edição pendente, que o moderador aprova. */}
+                                {publicado && deVideo && (
+                                  <div data-testid={`portal-edicao-ep-${ep._id}`} className="mt-2 space-y-1">
+                                    <div className="flex gap-2 flex-wrap">
+                                      <button
+                                        data-testid={`portal-editar-ep-${ep._id}`}
+                                        onClick={() => abrirDepoisDasEdicoes(String(s._id), () => setEdicaoFor({ alvo: 'episodios', item: ep }))}
+                                        className="text-[10px] font-black text-rose-500 uppercase tracking-widest"
+                                      >
+                                        {t('edicao.editarCapitulo')}
+                                      </button>
+                                      <button
+                                        data-testid={`portal-midia-ep-${ep._id}`}
+                                        onClick={() => abrirDepoisDasEdicoes(String(s._id), () => setMidiaFor({ alvo: 'episodio', item: ep, deVideo, emEdicao: true }))}
+                                        className="text-[10px] font-black text-rose-500 uppercase tracking-widest"
+                                      >
+                                        {t('midia.botao')}
+                                      </button>
+                                    </div>
+                                    <LinhaDaEdicao
+                                      edicao={edicoes[String(ep._id)]}
+                                      ocupado={edicaoOcupada === String(ep._id)}
+                                      t={t}
+                                      testid={`portal-edicao-linha-${ep._id}`}
+                                      onEnviar={() => handleEnviarEdicao('episodios', String(ep._id))}
+                                      onDescartar={() => handleDescartarEdicao('episodios', String(ep._id))}
+                                    />
                                   </div>
                                 )}
                                 {publicado && !deVideo && (
@@ -1453,6 +1581,18 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
         />
       )}
 
+      {edicaoFor && (
+        <EdicaoPublicadoModal
+          key={`${edicaoFor.alvo}-${edicaoFor.item._id}`}
+          alvo={edicaoFor.alvo}
+          item={edicaoFor.item}
+          edicao={edicoes[String(edicaoFor.item._id)] ?? null}
+          t={t}
+          onClose={() => setEdicaoFor(null)}
+          onSalvo={guardarEdicao}
+        />
+      )}
+
       {midiaFor && (
         <MidiaPorIdioma
           key={`${midiaFor.alvo}-${midiaFor.item._id}`}
@@ -1462,6 +1602,9 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
           semLegenda={midiaFor.alvo === 'obra' || !midiaFor.deVideo}
           subtitles={midiaFor.item.subtitles}
           capas={midiaFor.alvo === 'obra' ? midiaFor.item.coverByLang : midiaFor.item.thumbnailByLang}
+          emEdicao={!!midiaFor.emEdicao}
+          edicao={midiaFor.emEdicao ? edicoes[String(midiaFor.item._id)] ?? null : null}
+          onEdicao={guardarEdicao}
           onClose={() => setMidiaFor(null)}
           onChange={(r) => {
             const alvoId = String(midiaFor.item._id);
