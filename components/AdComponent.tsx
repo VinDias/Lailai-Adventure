@@ -4,6 +4,7 @@ import { Volume2, VolumeX } from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
 import { useT } from '../contexts/I18nContext';
 import { api } from '../services/api';
+import VideoAnuncioPlayer from './VideoAnuncioPlayer';
 
 interface AdComponentProps {
   onFinish: () => void;
@@ -20,7 +21,7 @@ const AdComponent: React.FC<AdComponentProps> = ({ onFinish }) => {
   const [videoFailed, setVideoFailed] = useState(false);
 
   useEffect(() => {
-    api.getRandomAd().then(a => setAd(a ?? null));
+    api.getRandomAd('tela_cheia').then(a => setAd(a ?? null));
     // Failsafe de carregamento: se a request de anúncios ficar pendurada (rede
     // móvel instável), libera o conteúdo em vez de deixar o usuário em tela preta.
     const loadFailsafe = setTimeout(() => {
@@ -60,6 +61,8 @@ const AdComponent: React.FC<AdComponentProps> = ({ onFinish }) => {
   if (!ad) return null;
 
   const isVideo = Boolean(ad.video_url) && !videoFailed;
+  // Fase 8: anúncio com vídeo enviado pode não ter imagem; a capa vem do Bunny.
+  const capa: string | undefined = ad.image_url || ad.capa_url || undefined;
 
   const handleAdClick = () => {
     if (!ad.link_url) return;
@@ -75,24 +78,25 @@ const AdComponent: React.FC<AdComponentProps> = ({ onFinish }) => {
         onClick={handleAdClick}
       >
         {isVideo ? (
-          <video
+          <VideoAnuncioPlayer
             src={ad.video_url}
-            poster={ad.image_url}
+            poster={capa}
             className="w-full h-full object-cover"
-            autoPlay
             muted={muted}
-            playsInline
             onPlaying={() => setMediaReady(true)}
             onError={() => { setVideoFailed(true); setMediaReady(true); }}
           />
-        ) : (
+        ) : capa ? (
           <img
-            src={ad.image_url}
+            src={capa}
             className="w-full h-full object-cover opacity-90"
             alt={ad.title || 'Anúncio'}
             onLoad={() => setMediaReady(true)}
             onError={() => setMediaReady(true)} // se a imagem falhar, libera o countdown mesmo assim
           />
+        ) : (
+          // Vídeo que não tocou e anúncio sem imagem nem capa: o cartão fica escuro e o pular segue.
+          <div data-testid="anuncio-sem-midia" className="w-full h-full bg-zinc-900" />
         )}
         <div className="absolute top-6 left-6 px-3 py-1 bg-amber-500 text-black text-[9px] font-black rounded-sm tracking-widest">{t('ads.sponsored')}</div>
         {isVideo && (

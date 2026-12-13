@@ -243,6 +243,7 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
         maxMaxBufferLength: 120,
       };
 
+      // A mesma regra vale para o vídeo do anúncio (utils/tokenHls.ts): conserto aqui vale lá.
       if (tokenParam && expiresParam) {
         const tpQuery = tokenPathParam ? `&token_path=${encodeURIComponent(tokenPathParam)}` : '';
         hlsCfg.xhrSetup = (xhr: XMLHttpRequest, url: string) => {

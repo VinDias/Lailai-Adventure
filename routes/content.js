@@ -693,7 +693,9 @@ router.get('/ads', async (req, res) => {
         { $or: [{ endsAt: null }, { endsAt: { $gte: startOfToday } }] }
       ]
     }).lean();
-    res.json(ads);
+    // Fase 8, item 2: anúncio com vídeo enviado no cadastro sai com a URL
+    // assinada do vídeo convertido; sem vídeo, sai exatamente como antes.
+    res.json(await require('../services/anuncioVideoService').prepararParaOSite(ads));
   } catch (err) {
     res.json([]); // fallback vazio se modelo não existir ainda
   }

@@ -49,6 +49,9 @@ conexaoMongo
     // Fase 7 frente C: aviso de 15 dias antes de obra licenciada sair do catalogo
     // (quem comprou o bilhete). Nao despublica nada.
     require('./services/bilheteService').iniciarAvisoDeSaida();
+    // Fase 8, item 2: vídeo do anúncio convertendo sem aviso do Bunny (webhook
+    // perdido) é conferido, e o vídeo não salvo sai do Bunny. A cada 10 min.
+    require('./services/anuncioVideoService').iniciarVarreduraDosVideos();
   })
   .catch(err => {
     console.error('❌ Erro ao conectar MongoDB:', err);
