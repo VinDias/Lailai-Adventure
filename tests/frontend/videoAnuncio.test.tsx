@@ -134,6 +134,19 @@ describe('regras do vídeo do anúncio (as mesmas do servidor)', () => {
     expect(regras.conferirMedidas({ duracao: null })).toEqual([]);
   });
 
+  // Decisão do Fellipe (13/12/2026): MANTER 10,5 s na tela e 11 s depois da
+  // conversão. Os dois limites, exatos, dos dois lados.
+  it('decisão 13/12: limite exato da tela 10,5 s (passa) e 10,51 s (não); limite exato do Bunny 11 s (passa) e 11,01 s (não)', () => {
+    expect(regras.FOLGA_SEGUNDOS).toBe(0.5);
+    expect(regras.FOLGA_SEGUNDOS_BUNNY).toBe(1);
+    expect(regras.conferirMedidas({ duracao: 10.5 })).toEqual([]);
+    expect(regras.conferirMedidas({ duracao: 10.51 })[0].codigo).toBe('duracao');
+    expect(regras.conferirMedidas({ duracao: 11 }, { duracaoInteira: true })).toEqual([]);
+    expect(regras.conferirMedidas({ duracao: 11.01 }, { duracaoInteira: true })[0].codigo).toBe('duracao');
+    // A folga do Bunny não vale para a medida da tela (e vice-versa).
+    expect(regras.conferirMedidas({ duracao: 11 })[0].codigo).toBe('duracao');
+  });
+
   it('proporção: 9:16 (1080x1920, 720x1280, 1088x1920) passa; horizontal, quadrado e 20:9 não; a rotação do celular conta', () => {
     for (const [l, a] of [[1080, 1920], [720, 1280], [1088, 1920], [540, 960]]) expect(regras.conferirMedidas({ largura: l, altura: a })).toEqual([]);
     expect(regras.conferirMedidas({ largura: 1920, altura: 1080 })[0].mensagem).toMatch(/horizontal \(1920x1080\)/);
@@ -394,6 +407,16 @@ describe('anúncio de tela cheia (AdComponent)', () => {
     expect(MockHls).not.toHaveBeenCalled();
   });
 
+  it('decisão 13/12: anúncio antigo com endereço digitado (MP4 ou WebM, sem vídeo enviado) segue tocando no <video>, sem hls.js', async () => {
+    for (const [i, src] of ['https://x.test/antigo.mp4', 'https://x.test/antigo.webm'].entries()) {
+      vi.mocked(api.getRandomAd).mockResolvedValue({ _id: `old-${i}`, title: 'Antigo', image_url: 'https://x.test/a.png', video_url: src } as any);
+      const { unmount } = render(<AdComponent onFinish={vi.fn()} />);
+      expect(await screen.findByTestId('anuncio-video')).toHaveAttribute('src', src);
+      unmount();
+    }
+    expect(MockHls).not.toHaveBeenCalled();
+  });
+
   it('vídeo HLS: teto de 720x1280 posto ANTES de carregar o primeiro pedaço, e o token vai em cada pedaço', async () => {
     const src = 'https://cdn.test/vid9/playlist.m3u8?token=tk&expires=1900000000&token_path=%2Fvid9%2F';
     vi.mocked(api.getRandomAd).mockResolvedValue({ _id: 'a3', title: 'HLS', video_url: src, capa_url: 'https://cdn.test/vid9/thumbnail.jpg?token=tk' } as any);
@@ -604,6 +627,35 @@ describe('cadastro do anúncio no Painel Admin (AdminDashboard)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tirar o vídeo' }));
     expect(screen.getByText('https://x.test/antigo.mp4')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' })).toBeEnabled();
+  });
+
+  // Decisão do Fellipe (13/12/2026): o campo "URL do Vídeo" fica FORA do
+  // cadastro. O anúncio antigo com endereço segue tocando (teste no
+  // AdComponent acima e no backend) e o admin consegue TIRAR o endereço.
+  it('decisão 13/12: o cadastro não tem mais o campo de URL do vídeo; o endereço antigo aparece só como aviso, e "Tirar" + salvar manda video_url vazio', async () => {
+    const antigo = { _id: 'ad-3', title: 'Antigo', image_url: 'https://x.test/a.png', video_url: 'https://x.test/antigo.mp4', isActive: true };
+    vi.mocked(api.updateAd).mockImplementation(async (_id: any, d: any) => ({ ...antigo, ...d }));
+    await abrir([antigo]);
+    fireEvent.click(await screen.findByTitle('Editar'));
+    expect(screen.queryByLabelText(/URL do Vídeo/i)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue('https://x.test/antigo.mp4')).not.toBeInTheDocument();
+    expect(screen.getByText(/Vídeo por endereço \(cadastro antigo\)/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tirar' }));
+    expect(screen.queryByText(/Vídeo por endereço \(cadastro antigo\)/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' }));
+    await waitFor(() => expect(api.updateAd).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.updateAd).mock.calls[0][1]).toMatchObject({ title: 'Antigo', image_url: 'https://x.test/a.png', video_url: '' });
+  });
+
+  it('decisão 13/12: abrir e salvar o anúncio antigo SEM mexer no vídeo mantém o endereço (ele continua tocando)', async () => {
+    const antigo = { _id: 'ad-4', title: 'Antigo', image_url: 'https://x.test/a.png', video_url: 'https://x.test/antigo.webm', isActive: true };
+    vi.mocked(api.updateAd).mockImplementation(async (_id: any, d: any) => ({ ...antigo, ...d }));
+    await abrir([antigo]);
+    fireEvent.click(await screen.findByTitle('Editar'));
+    fireEvent.click(screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' }));
+    await waitFor(() => expect(api.updateAd).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.updateAd).mock.calls[0][1]).toMatchObject({ video_url: 'https://x.test/antigo.webm' });
   });
 
   it('a lista mostra o estado do vídeo, e o anúncio sem imagem usa a capa do Bunny na miniatura', async () => {

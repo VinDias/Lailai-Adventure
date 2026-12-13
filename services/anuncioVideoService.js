@@ -468,6 +468,9 @@ function iniciarVarreduraDosVideos() {
   const rodar = () => varrerVideos().catch(e => logger.error('[AnuncioVideo] Varredura falhou', e && e.message));
   timerDaVarredura = setInterval(rodar, INTERVALO_DA_VARREDURA_MS);
   if (typeof timerDaVarredura.unref === 'function') timerDaVarredura.unref();
+  // Uma linha no log ao subir: é por ela que se confere, depois de um deploy,
+  // que a varredura está ligada.
+  logger.info(`[AnuncioVideo] Varredura dos vídeos de anúncio ligada (a cada ${INTERVALO_DA_VARREDURA_MS / 60000} min)`);
   rodar();
 }
 

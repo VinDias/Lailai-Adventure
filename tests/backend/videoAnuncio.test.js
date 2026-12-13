@@ -212,6 +212,14 @@ describe('pedido de envio: conferido antes de o vídeo existir no Bunny', () => 
     expect(criados).toHaveLength(3);
   });
 
+  // Decisão do Fellipe (13/12/2026): MANTER 10,5 s na tela. Limite exato.
+  it('decisão 13/12: na autorização, 10,5 s passa e 10,51 s é 400 (nada criado no Bunny)', async () => {
+    expect((await pedir({ ...BOM, duracao: 10.51 })).status).toBe(400);
+    expect(criados).toEqual([]);
+    expect((await pedir({ ...BOM, duracao: 10.5 })).status).toBe(200);
+    expect(criados).toHaveLength(1);
+  });
+
   it('a autorização é a que o Bunny confere (SHA256 de biblioteca + chave + validade + vídeo) e não traz a chave', async () => {
     const r = await pedir();
     expect(r.status).toBe(200);
@@ -255,6 +263,18 @@ describe('depois da conversão: conferido de novo com as medidas do Bunny', () =
 
     const arredondado = await videoConvertido({ ...VERTICAL_PRONTO, length: 11 });
     expect((await ler(arredondado)).estado).toBe('pronto');
+  });
+
+  // Decisão do Fellipe (13/12/2026): MANTER 11 s depois da conversão. O Bunny
+  // dá a duração em segundos inteiros; se um dia vier com casas, 11,01 já passa do limite.
+  it('decisão 13/12: depois da conversão, 11 s é o limite exato: 11 passa, 11,01 e 12 são recusados', async () => {
+    const onze = await videoConvertido({ ...VERTICAL_PRONTO, length: 11 }, { ...BOM, duracao: undefined });
+    expect((await ler(onze)).estado).toBe('pronto');
+    const acima = await videoConvertido({ ...VERTICAL_PRONTO, length: 11.01 }, { ...BOM, duracao: undefined });
+    expect((await ler(acima)).estado).toBe('recusado');
+    const doze = await videoConvertido({ ...VERTICAL_PRONTO, length: 12 }, { ...BOM, duracao: undefined });
+    expect((await ler(doze)).estado).toBe('recusado');
+    expect(apagadosDoBunny).toEqual([acima, doze]);
   });
 
   it('o Bunny mede horizontal: recusado; vídeo de celular gravado deitado com rotação de 90° é vertical e passa', async () => {
@@ -492,6 +512,26 @@ describe('o que o site recebe (GET /api/content/ads)', () => {
     const porId = (lista) => Object.fromEntries(lista.map(a => [String(a._id), a]));
     expect(porId(r.body)).toEqual(porId(crus));
     expect(consultas).toEqual([]);
+  });
+
+  // Decisão do Fellipe (13/12/2026): o campo "URL do Vídeo" fica fora do
+  // cadastro; o anúncio antigo segue tocando e o admin consegue tirar o endereço.
+  it('decisão 13/12: o anúncio antigo segue com o endereço até o admin salvar sem ele; depois sai só com a imagem', async () => {
+    const antigo = (await request(app).post('/api/admin/ads').set(admin()).send({ title: 'Antigo', image_url: 'https://x.test/p.png', video_url: 'https://x.test/v.webm' })).body;
+    const doSite = async () => (await request(app).get('/api/content/ads')).body.find(a => String(a._id) === String(antigo._id));
+    expect((await doSite()).video_url).toBe('https://x.test/v.webm');
+
+    // Salvar sem mexer no vídeo (o formulário manda o endereço de volta) não tira nada.
+    const igual = await request(app).put(`/api/admin/ads/${antigo._id}`).set(admin()).send({ title: 'Antigo editado', image_url: 'https://x.test/p.png', video_url: 'https://x.test/v.webm', link_url: '', advertiser: '', tipo: 'terceiro' });
+    expect(igual.status).toBe(200);
+    expect((await doSite()).video_url).toBe('https://x.test/v.webm');
+
+    const tirado = await request(app).put(`/api/admin/ads/${antigo._id}`).set(admin()).send({ title: 'Antigo editado', image_url: 'https://x.test/p.png', video_url: '', link_url: '', advertiser: '', tipo: 'terceiro' });
+    expect(tirado.status).toBe(200);
+    const depois = await doSite();
+    expect(depois).toMatchObject({ title: 'Antigo editado', image_url: 'https://x.test/p.png' });
+    expect(depois.video_url || '').toBe('');
+    expect(apagadosDoBunny).toEqual([]);
   });
 
   it('vídeo pronto: video_url assinada pela conta do episódio (diretório do vídeo, token_path) e capa do Bunny; o endereço antigo não aparece', async () => {
