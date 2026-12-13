@@ -668,6 +668,23 @@ describe('numeração do aviso do Bunny: a ordem real dos avisos', () => {
     expect((await ler(episode)).status).toBe('draft');
   });
 
+  it('publicado COM video_url não consulta o Bunny e não sai do ar nem com o Bunny dizendo convertendo; sem video_url vale o estado do Bunny, não o do aviso', async () => {
+    const comEndereco = (await episodioDoAdmin({ status: 'published', video_url: 'https://cdn.test/y/playlist.m3u8' })).episode;
+    estadoNoBunny.set(comEndereco.bunnyVideoId, 3); // reprocessamento pedido no painel do Bunny
+    consultas.length = 0;
+    await avisos(comEndereco.bunnyVideoId, [0, 1, 2, 5, 6, 7, 8]);
+    expect((await ler(comEndereco)).status).toBe('published');
+    expect(consultas).toEqual([]);
+
+    const semEndereco = (await episodioDoAdmin({ status: 'published' })).episode;
+    estadoNoBunny.set(semEndereco.bunnyVideoId, 7); // JIT: o vídeo toca
+    await avisos(semEndereco.bunnyVideoId, [2, 5]);
+    expect((await ler(semEndereco)).status).toBe('published');
+    estadoNoBunny.set(semEndereco.bunnyVideoId, 5); // o aviso diz convertendo, o Bunny diz erro: vale o Bunny
+    await avisos(semEndereco.bunnyVideoId, [2]);
+    expect((await ler(semEndereco)).status).toBe('draft');
+  });
+
   it('aviso 32 (vídeo apagado no Bunny) de episódio publicado, do admin ou de autor, vai para o log de erro e não muda o episódio', async () => {
     const erros = vi.spyOn(require('../../utils/logger'), 'error');
     const doAdmin = (await episodioDoAdmin({ status: 'published', video_url: 'https://cdn.test/x/playlist.m3u8' })).episode;
