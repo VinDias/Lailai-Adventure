@@ -99,8 +99,9 @@ const BUNNY_STATUS_MAP = {
 const OBJETO_PELO_AVISO = { 0: 1, 1: 2, 2: 3, 3: 4, 5: 5, 6: 0, 7: 1, 8: 6 };
 
 function objetoPeloAviso(statusDoAviso) {
-  const n = Number(statusDoAviso);
-  return Object.prototype.hasOwnProperty.call(OBJETO_PELO_AVISO, n) ? OBJETO_PELO_AVISO[n] : null;
+  // Só número inteiro (ou texto só com dígitos): null, '' e false não viram 0 (Queued).
+  const n = typeof statusDoAviso === 'string' && /^\d+$/.test(statusDoAviso.trim()) ? Number(statusDoAviso) : statusDoAviso;
+  return Number.isInteger(n) && Object.prototype.hasOwnProperty.call(OBJETO_PELO_AVISO, n) ? OBJETO_PELO_AVISO[n] : null;
 }
 
 const verifyBunnyWebhook = require('../middlewares/verifyBunnyWebhook');
@@ -132,14 +133,19 @@ router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => 
     // status, não é publicado e nenhum aviso de capítulo novo sai. Quem
     // publica episódio de autor é a aprovação na fila. O vídeo do admin
     // segue o caminho de sempre, logo abaixo.
-    const doAutor = await require('../services/videoAutorService').aplicarStatusDoBunny(VideoGuid, objeto);
+    const doAutor = await require('../services/videoAutorService').aplicarAvisoDoBunny(VideoGuid, objeto);
     if (doAutor) {
       logger.info(`[Bunny Webhook] Vídeo de autor ${VideoGuid}: ${doAutor.videoEnvio?.estado} (episódio "${doAutor.title}" segue ${doAutor.status})`);
       return res.json({ received: true });
     }
 
     if (objeto === null) {
-      logger.info(`[Bunny Webhook] Aviso ${Status} do vídeo ${VideoGuid}: não muda o estado do episódio.`);
+      // 32 = vídeo apagado no Bunny: episódio publicado com ele não toca mais.
+      if (Number(Status) === 32 && await Episode.exists({ bunnyVideoId: VideoGuid, status: 'published' })) {
+        logger.error(`[Bunny Webhook] O vídeo ${VideoGuid} de um episódio PUBLICADO foi apagado no Bunny. Conferir o episódio.`);
+      } else {
+        logger.info(`[Bunny Webhook] Aviso ${Status} do vídeo ${VideoGuid}: não muda o estado do episódio.`);
+      }
       return res.json({ received: true });
     }
 
@@ -153,12 +159,14 @@ router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => 
       updateData.video_url = `https://${cdnHostname}/${VideoGuid}/playlist.m3u8`;
     }
 
-    // Episódio publicado não sai do ar por aviso do Bunny: aviso repetido ou
-    // fora de ordem, reprocessamento pedido no painel. Fica no ar e o caso
-    // vai para o log (a mesma regra do vídeo de autor).
+    // Episódio publicado E com vídeo (video_url) não sai do ar por aviso do
+    // Bunny: aviso repetido ou fora de ordem, reprocessamento pedido no
+    // painel. Fica no ar e o caso vai para o log (a mesma regra do vídeo de
+    // autor). Publicado SEM video_url (o admin criou já publicado e colou o
+    // id do vídeo) não tem o que tocar: segue o aviso até o 3 publicar.
     const filtro = mongoStatus === 'published'
       ? { bunnyVideoId: VideoGuid }
-      : { bunnyVideoId: VideoGuid, status: { $ne: 'published' } };
+      : { bunnyVideoId: VideoGuid, $or: [{ status: { $ne: 'published' } }, { video_url: { $in: [null, ''] } }] };
     const episode = await Episode.findOneAndUpdate(filtro, { $set: updateData }, { new: true });
 
     if (episode) {

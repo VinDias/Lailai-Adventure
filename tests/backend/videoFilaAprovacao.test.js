@@ -414,7 +414,14 @@ describe('o que a fila exige de uma obra de vídeo', () => {
     expect((await enviarEpisodio(episode, autor.token)).status).toBe(200);
     expect(await naFila(episode._id)).toBeTruthy();
 
-    // O Bunny avisa que o vídeo voltou a converter: o arquivo foi trocado.
+    // O arquivo foi trocado: o Bunny avisa que o vídeo voltou a converter, e a
+    // consulta confirma (aviso que tira do "pronto" é conferido com o Bunny,
+    // porque pode ser um reenvio atrasado; ver videoAutor.test.js).
+    bunnyStream.__setClientForTests({
+      createVideo: async () => { contadorDeVideo += 1; return `video-fila-${contadorDeVideo}`; },
+      getVideo: async (id) => (id === videoId ? { status: 3 } : null),
+      deleteVideo: async () => {},
+    });
     expect((await webhook(videoId, 2)).status).toBe(200);
     expect(await naFila(episode._id)).toBeUndefined();
     expect(await ler(episode)).toMatchObject({ status: 'draft', submittedAt: null, videoEnvio: { estado: 'processando' } });

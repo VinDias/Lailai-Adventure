@@ -720,7 +720,7 @@ describe('rotas de push', () => {
 /**
  * Task 4: disparo (fire-and-forget) de notifyEpisodePublished nos QUATRO
  * caminhos que resultam em episódio publicado: POST /episodes, PUT
- * /episodes/:id, o webhook do Bunny (Status 4) e — ampliação de escopo — o
+ * /episodes/:id, o webhook do Bunny (aviso 3, Finished) e — ampliação de escopo — o
  * PUT /series/:id quando isPublished transiciona de falso para verdadeiro
  * (série volta a publicar e "destrava" capítulos que ficaram sem notificar).
  * Cada teste injeta o transporte e aguarda o efeito com poll curto, já que a

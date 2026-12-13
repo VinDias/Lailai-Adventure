@@ -621,6 +621,64 @@ describe('numeração do aviso do Bunny: a ordem real dos avisos', () => {
     expect(ep.status).toBe('draft');
   });
 
+  it('episódio criado já publicado pelo admin com o id do vídeo colado (sem video_url): fica fora do ar enquanto converte, e o 3 grava o endereço e avisa', async () => {
+    const { push } = espiarAvisos();
+    const { episode } = await episodioDoAdmin({ status: 'published' });
+    await avisos(episode.bunnyVideoId, [0, 1, 1, 2]);
+    expect((await ler(episode)).status).toBe('processing');
+    await avisos(episode.bunnyVideoId, [4, 4, 3]);
+    const ep = await ler(episode);
+    expect(ep.status).toBe('published');
+    expect(ep.video_url).toBe(`https://${CDN}/${episode.bunnyVideoId}/playlist.m3u8`);
+    await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1), { timeout: 2000, interval: 20 });
+
+    // Publicado sem video_url e o 3 direto (o aviso de conversão se perdeu): grava o endereço e avisa.
+    const outro = (await episodioDoAdmin({ status: 'published' })).episode;
+    await avisos(outro.bunnyVideoId, [3]);
+    expect((await ler(outro)).video_url).toBe(`https://${CDN}/${outro.bunnyVideoId}/playlist.m3u8`);
+    await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(2), { timeout: 2000, interval: 20 });
+  });
+
+  it('avisos que não são de estado (4, 9 a 13, 32, 33) e Status inválido (null, "", "x", 3.5) não mexem em episódio em conversão nem em vídeo de autor', async () => {
+    const SEM_ESTADO = [4, 9, 10, 11, 12, 13, 32, 33, null, '', 'x', 3.5];
+    const { episode } = await episodioDoAdmin();
+    await avisos(episode.bunnyVideoId, SEM_ESTADO);
+    expect((await ler(episode)).status).toBe('processing');
+
+    const autor = await criarAutor();
+    const doAutor = (await obraDoAutor(autor, 'vcine')).episode;
+    const { videoId } = (await pedirAutorizacao(doAutor, autor.token, { tamanho: 1000, tipo: 'video/mp4' })).body;
+    await avisos(videoId, SEM_ESTADO);
+    expect((await ler(doAutor)).videoEnvio.estado).toBe('enviando');
+    await avisos(videoId, ['2']); // número que chega como texto ainda vale
+    expect((await ler(doAutor)).videoEnvio.estado).toBe('processando');
+  });
+
+  it('vídeo do autor pronto e na fila: aviso de conversão atrasado (reenvio) é conferido com o Bunny; só um arquivo trocado de verdade tira da fila', async () => {
+    const autor = await criarAutor();
+    const { episode } = await obraDoAutor(autor, 'vcine');
+    const { videoId } = (await pedirAutorizacao(episode, autor.token, { tamanho: 1000, tipo: 'video/mp4' })).body;
+    await avisos(videoId, [0, 1, 2, 3]);
+    const enviado = new Date();
+    await Episode.updateOne({ _id: episode._id }, { $set: { submittedAt: enviado } });
+
+    estadoNoBunny.set(videoId, 4); // a consulta diz: pronto (Finished)
+    await avisos(videoId, [2, 1, 0, 7]);
+    let ep = await ler(episode);
+    expect(ep.videoEnvio.estado).toBe('pronto');
+    expect(ep.submittedAt).toEqual(enviado);
+
+    estadoNoBunny.delete(videoId); // o Bunny não responde: na dúvida, segue pronto
+    await avisos(videoId, [2]);
+    expect((await ler(episode)).videoEnvio.estado).toBe('pronto');
+
+    estadoNoBunny.set(videoId, 3); // arquivo trocado: a consulta diz convertendo
+    await avisos(videoId, [2]);
+    ep = await ler(episode);
+    expect(ep.videoEnvio.estado).toBe('processando');
+    expect(ep.submittedAt).toBeNull();
+  });
+
   it('vídeo do autor na fila: o 4 de uma resolução que chega DEPOIS do 3 (fora de ordem) não tira o episódio da fila', async () => {
     const autor = await criarAutor();
     const { episode } = await obraDoAutor(autor, 'vcine');
