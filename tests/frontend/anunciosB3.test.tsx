@@ -134,21 +134,31 @@ describe('receita do AdSense no painel de royalties', () => {
     (api.getRoyaltyReport as any).mockResolvedValue({ ...base, adsense: { informada: false, receitaCents: 0, authorShare: 0.6, autorCents: 0, plataformaCents: 0, naoRateadoCents: 0, porCanal: [] } });
     (api.setAdsenseRevenue as any).mockResolvedValue({});
     render(<RoyaltiesPanel />);
-    const campo = await screen.findByLabelText('Receita do AdSense (R$)');
-    const salvar = screen.getAllByText('Salvar')[0];
+    await screen.findByLabelText('Receita do AdSense (R$)');
+    // Digita e salva de novo até valer: o efeito que carrega o valor do relatório
+    // pode rodar DEPOIS de o campo aparecer e apagar o que foi digitado (falhou
+    // assim no CI), e salvar recarrega o relatório (o campo pode ser trocado).
+    // Por isso campo e botão são buscados de novo a cada tentativa.
+    const digitarESalvar = (valor: string) => {
+      fireEvent.change(screen.getByLabelText('Receita do AdSense (R$)'), { target: { value: valor } });
+      fireEvent.click(screen.getAllByText('Salvar')[0]);
+    };
 
-    fireEvent.change(campo, { target: { value: '1.234,56' } });
-    fireEvent.click(salvar);
-    await waitFor(() => expect(api.setAdsenseRevenue).toHaveBeenLastCalledWith(expect.stringMatching(/^\d{4}-\d{2}$/), 123456));
+    await waitFor(() => {
+      digitarESalvar('1.234,56');
+      expect(api.setAdsenseRevenue).toHaveBeenLastCalledWith(expect.stringMatching(/^\d{4}-\d{2}$/), 123456);
+    });
 
-    fireEvent.change(campo, { target: { value: '12.50' } });
-    fireEvent.click(salvar);
-    await waitFor(() => expect(api.setAdsenseRevenue).toHaveBeenLastCalledWith(expect.any(String), 1250));
+    await waitFor(() => {
+      digitarESalvar('12.50');
+      expect(api.setAdsenseRevenue).toHaveBeenLastCalledWith(expect.any(String), 1250);
+    });
 
     (api.setAdsenseRevenue as any).mockClear();
-    fireEvent.change(campo, { target: { value: 'abc' } });
-    fireEvent.click(salvar);
-    expect(await screen.findByText(/Informe um valor em reais/)).toBeInTheDocument();
+    await waitFor(() => {
+      digitarESalvar('abc');
+      expect(screen.getByText(/Informe um valor em reais/)).toBeInTheDocument();
+    });
     expect(api.setAdsenseRevenue).not.toHaveBeenCalled();
   });
 });
