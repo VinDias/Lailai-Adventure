@@ -13,8 +13,12 @@ const mongoose = require('mongoose');
  * Estados: enviando (autorização dada, arquivo subindo) → processando (o
  * Bunny recebeu e converte) → pronto (convertido e dentro dos limites), ou
  * recusado (convertido, mas fora dos limites de duração ou proporção) ou
- * erro (a conversão falhou). Recusado e erro já saíram do Bunny; o registro
- * fica para a tela mostrar o motivo.
+ * erro (a conversão falhou). Recusado e erro saem do Bunny na hora
+ * (`foraDoBunny`); o registro fica para a tela mostrar o motivo.
+ *
+ * Apagar é sempre Bunny primeiro, registro depois: se o Bunny não responde,
+ * o registro fica com `tentouApagarEm` e a varredura periódica tenta de novo
+ * (antes o registro sumia e o vídeo ficava no Bunny sem ninguém saber).
  */
 const AnuncioVideoSchema = new mongoose.Schema({
   videoId: { type: String, required: true, unique: true },
@@ -42,6 +46,10 @@ const AnuncioVideoSchema = new mongoose.Schema({
   capa: { type: String, default: null },
   autorizadoAte: { type: Date },
   consultadoEm: { type: Date },
+  // O vídeo já saiu do Bunny (recusado ou com erro: o registro fica pelo motivo).
+  foraDoBunny: { type: Boolean, default: false },
+  // Última tentativa de apagar no Bunny que falhou (a varredura tenta de novo).
+  tentouApagarEm: { type: Date },
   criadoPor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 

@@ -770,8 +770,10 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
 
   const aoMudarVideoDoAnuncio = ({ videoId, ocupado }: MudancaDoVideo) => {
     setVideoDoAnuncioOcupado(ocupado);
-    // O vídeo enviado substitui o endereço antigo digitado.
-    setAdForm(f => ({ ...f, video_id: videoId, video_url: videoId ? '' : f.video_url }));
+    // O endereço antigo digitado fica no formulário até salvar: se o vídeo
+    // novo falhar ou sair, o anúncio volta a ele (ao salvar com vídeo, o
+    // servidor tira o endereço).
+    setAdForm(f => ({ ...f, video_id: videoId }));
   };
 
   const handleAdImageUpload = async (file: File) => {
@@ -791,7 +793,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     setSavingAd(true);
     setAdMsg('');
     try {
-      const payload = { ...adForm, startsAt: adForm.startsAt || undefined, endsAt: adForm.endsAt || undefined };
+      // Com vídeo enviado, o endereço antigo não vai (o vídeo o substitui).
+      const payload = { ...adForm, video_url: adForm.video_id ? '' : adForm.video_url, startsAt: adForm.startsAt || undefined, endsAt: adForm.endsAt || undefined };
       if (editingAd) {
         const updated = await api.updateAd(editingAd._id || editingAd.id, payload);
         setAdsList(prev => prev.map(a => (a._id || a.id) === (editingAd._id || editingAd.id) ? updated : a));
@@ -1543,6 +1546,10 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                                 </span>
                               )}
                             </div>
+                            {/* O motivo à vista (tooltip não aparece em tela de toque). */}
+                            {ad.video && (ad.video.estado === 'recusado' || ad.video.estado === 'erro') && ad.video.motivo && (
+                              <p data-testid={`anuncio-motivo-video-${id}`} className="text-[11px] text-rose-400 mt-1">{ad.video.motivo}</p>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             {ad.link_url && <a href={ad.link_url} target="_blank" rel="noreferrer" className="p-2 bg-white/5 rounded-lg text-zinc-500 hover:text-white transition-all"><ExternalLink size={15} /></a>}
@@ -2333,10 +2340,12 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                   className="mt-2 w-full bg-white/5 border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs font-mono text-zinc-400 outline-none focus:border-rose-500 transition-colors"
                 />
               </div>
-              {/* Fase 8, item 2: vídeo enviado no cadastro (até 10 s, 9:16, até 50 MB), só na tela cheia */}
+              {/* Fase 8, item 2: vídeo enviado no cadastro (até 10 s, 9:16, até 50 MB), só na tela cheia.
+                  videoNoAr: o anúncio salvo já toca um vídeo (o enviado, pronto, ou o endereço antigo); a troca espera o novo ficar pronto. */}
               <VideoDoAnuncio
                 key={editingAd ? (editingAd._id || editingAd.id) : 'novo'}
                 salvo={editingAd?.video ?? null}
+                videoNoAr={editingAd?.video?.estado === 'pronto' || (!!editingAd && !editingAd.video_id && !!editingAd.video_url)}
                 onMudar={aoMudarVideoDoAnuncio}
               />
               {adForm.video_id && !adForm.image_url && (

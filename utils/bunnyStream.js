@@ -19,7 +19,15 @@ const crypto = require('crypto');
 const API = 'https://video.bunnycdn.com/library';
 const ENDPOINT_TUS = 'https://video.bunnycdn.com/tusupload';
 
+// Prazo de cada chamada à API. Sem ele, o `fetch` do Node espera até 5
+// minutos e o nginx corta em 60 s: a lista de anúncios do admin (que confere
+// no Bunny o vídeo ainda convertendo) e o pedido de envio ficavam presos com
+// o Bunny lento (revisão da fase 8, 13/12/2026).
+const PRAZO_PADRAO_MS = 15000;
+
 let clienteDeTeste = null;
+let fetchDeTeste = null;
+let prazoMs = PRAZO_PADRAO_MS;
 
 function isConfigured() {
   return Boolean(process.env.BUNNY_API_KEY && process.env.BUNNY_LIBRARY_ID);
@@ -36,12 +44,20 @@ function semRedeEmTeste() {
 }
 
 async function chamar(caminho, opcoes = {}) {
-  semRedeEmTeste();
-  const res = await fetch(`${API}/${libraryId()}${caminho}`, {
-    ...opcoes,
-    headers: { AccessKey: process.env.BUNNY_API_KEY, 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
-  });
-  return res;
+  if (!fetchDeTeste) semRedeEmTeste();
+  const buscar = fetchDeTeste || fetch;
+  try {
+    return await buscar(`${API}/${libraryId()}${caminho}`, {
+      ...opcoes,
+      headers: { AccessKey: process.env.BUNNY_API_KEY, 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
+      signal: AbortSignal.timeout(prazoMs),
+    });
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      throw new Error(`Bunny Stream não respondeu em ${Math.max(1, Math.round(prazoMs / 1000))} s`);
+    }
+    throw e;
+  }
 }
 
 /** Cria o vídeo (vazio) na biblioteca e devolve o id (guid). */
@@ -109,7 +125,20 @@ function __setClientForTests(cliente) {
   clienteDeTeste = cliente;
 }
 
+/**
+ * Injeção exclusiva de testes: um `fetch` falso no lugar da rede, para
+ * conferir as funções DE VERDADE (o JSON do Bunny lido campo a campo, o
+ * prazo). `prazoMs` encurta o prazo; null volta ao normal.
+ */
+function __setFetchForTests(f, { prazoMs: prazo } = {}) {
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('__setFetchForTests só pode ser usado em NODE_ENV=test');
+  }
+  fetchDeTeste = f;
+  prazoMs = f && prazo ? prazo : PRAZO_PADRAO_MS;
+}
+
 module.exports = {
   isConfigured, libraryId, createVideo, getVideo, deleteVideo, assinaturaTus,
-  ENDPOINT_TUS, __setClientForTests,
+  ENDPOINT_TUS, PRAZO_PADRAO_MS, __setClientForTests, __setFetchForTests,
 };

@@ -27,6 +27,19 @@
  * 5 erro, 6 envio falhou, 7 e 8 preparo). Por isso o aviso do webhook aqui só
  * quer dizer "olhe de novo": a decisão é sempre pela consulta ao vídeo
  * (bunnyStream.getVideo), que traz também as medidas.
+ *
+ * Revisão de 13/12/2026 (defeitos achados por revisor separado):
+ * - trocar um vídeo que já toca por outro ainda convertendo não se salva
+ *   (`conferirTroca`): antes o antigo era apagado no salvar e, se o novo
+ *   fosse recusado, o anúncio ficava sem vídeo nenhum;
+ * - apagar é Bunny primeiro, registro depois; falha no Bunny deixa o
+ *   registro para a varredura tentar de novo (antes o vídeo ficava lá para
+ *   sempre, sem registro);
+ * - a varredura periódica (`varrerVideos`, a cada 10 minutos) confere no
+ *   Bunny o vídeo convertendo sem notícia (webhook perdido) e limpa os
+ *   órfãos, com a consulta já sem os vídeos em uso;
+ * - vídeo que nem a tela nem o Bunny conseguiram medir é recusado: sem
+ *   medida, o limite de 10 s e o 9:16 não foram conferidos.
  */
 const AnuncioVideo = require('../models/AnuncioVideo');
 const Ad = require('../models/Ad');
@@ -49,6 +62,11 @@ const INTERVALO_DE_CONSULTA_MS = 5000;
 const IDADE_DO_ORFAO_MS = 24 * 60 * 60 * 1000;
 // A URL assinada que o site recebe vale o mesmo que a do episódio.
 const VALIDADE_DA_URL_S = 4 * 60 * 60;
+// Varredura periódica: de quanto em quanto tempo, quantos vídeos por vez, e
+// depois de quanto tempo sem notícia um vídeo convertendo é conferido no Bunny.
+const INTERVALO_DA_VARREDURA_MS = 10 * 60 * 1000;
+const LOTE = 20;
+const SEM_NOTICIA_MS = 2 * 60 * 1000;
 
 const EM_ANDAMENTO = ['enviando', 'processando'];
 const FINAIS_COM_FALHA = ['recusado', 'erro'];
@@ -58,6 +76,10 @@ const ESTADO_DO_OBJETO = { 0: 'enviando', 1: 'processando', 2: 'processando', 3:
 const MOTIVO_CONVERSAO = 'A conversão do vídeo falhou no Bunny. Confira se o arquivo abre no computador e envie de novo.';
 const MOTIVO_ENVIO = 'O envio do arquivo ao Bunny falhou. Envie de novo.';
 const MOTIVO_SUMIU = 'O vídeo não foi encontrado no Bunny. Envie de novo.';
+const MOTIVO_TROCA = 'O vídeo novo ainda está convertendo. Para o anúncio não ficar sem o vídeo que já toca, a troca só é salva quando o novo ficar pronto.';
+const motivoSemMedidas = (faltou) => `Não deu para conferir ${faltou.join(' e ')} do vídeo: o navegador não leu o arquivo e o Bunny não informou. Exporte em MP4 (vertical 9:16, até 10 s) e envie de novo.`;
+
+const preenchido = (v) => typeof v === 'string' && v.trim() !== '';
 
 function erro(status, mensagem, extra = {}) {
   const e = new Error(mensagem);
@@ -99,33 +121,60 @@ function urlsDoVideo(doc, agoraS = Math.floor(Date.now() / 1000)) {
   return { video: url(doc.arquivo), capa: doc.capa ? url(doc.capa) : null };
 }
 
+/** Tira o vídeo do Bunny (404 conta como tirado). true se saiu. */
 async function apagarDoBunny(videoId) {
   try {
     await bunnyStream.deleteVideo(videoId);
+    return true;
   } catch (e) {
-    logger.error(`[AnuncioVideo] Vídeo ${videoId} ficou no Bunny (falha ao apagar)`, e);
+    logger.error(`[AnuncioVideo] Vídeo ${videoId} ficou no Bunny (falha ao apagar); a varredura tenta de novo`, e);
+    return false;
   }
 }
 
-/** Apaga o vídeo do Bunny e o registro. Quem chama garante que nenhum anúncio usa. */
-async function apagar(videoId) {
-  if (!videoId) return;
-  const doc = await AnuncioVideo.findOneAndDelete({ videoId: String(videoId) }).lean();
-  // Recusado e erro já saíram do Bunny quando falharam.
-  if (doc && !FINAIS_COM_FALHA.includes(doc.estado)) await apagarDoBunny(doc.videoId);
+/** Tira do Bunny o vídeo que falhou (recusado, erro) e marca; o registro fica pelo motivo. */
+async function tirarDoBunny(videoId) {
+  const saiu = await apagarDoBunny(videoId);
+  await AnuncioVideo.updateOne({ videoId }, { $set: saiu ? { foraDoBunny: true } : { tentouApagarEm: new Date() } });
+  return saiu;
 }
 
 /**
- * Vídeos enviados há mais de um dia e que nenhum anúncio usa (o admin fechou
- * o cadastro sem salvar e a tela não conseguiu avisar). Roda a cada pedido de
- * envio novo; falha aqui não impede o envio.
+ * Apaga o vídeo do Bunny e, só depois, o registro. Bunny sem responder: o
+ * registro fica, com a hora da tentativa, e a varredura tenta de novo.
+ * Quem chama garante que nenhum anúncio usa. Devolve true se apagou.
+ */
+async function apagar(videoId) {
+  if (!videoId) return true;
+  const id = String(videoId);
+  const doc = await AnuncioVideo.findOne({ videoId: id }).select('foraDoBunny').lean();
+  if (!doc) return true;
+  if (!doc.foraDoBunny && !(await apagarDoBunny(id))) {
+    await AnuncioVideo.updateOne({ videoId: id }, { $set: { tentouApagarEm: new Date() } });
+    return false;
+  }
+  await AnuncioVideo.deleteOne({ videoId: id });
+  return true;
+}
+
+/**
+ * Vídeos enviados há mais de um dia que nenhum anúncio usa (o admin fechou a
+ * aba sem salvar, a rede caiu) saem; e o que falhou (recusado, erro) e não
+ * saiu do Bunny na hora sai agora. A consulta já deixa de fora os vídeos em
+ * uso: com 20 anúncios com vídeo, a janela de 20 só via vídeos em uso e o
+ * órfão nunca saía. Quem já tentou e falhou vai para o fim da fila.
  */
 async function limparOrfaos(agora = Date.now()) {
-  const velhos = await AnuncioVideo.find({ createdAt: { $lt: new Date(agora - IDADE_DO_ORFAO_MS) } }).select('videoId').limit(20).lean();
-  for (const v of velhos) {
-    const emUso = await Ad.exists({ video_id: v.videoId });
-    if (!emUso) await apagar(v.videoId);
+  const emUso = (await Ad.distinct('video_id')).filter(Boolean);
+  const orfaos = await AnuncioVideo.find({ createdAt: { $lt: new Date(agora - IDADE_DO_ORFAO_MS) }, videoId: { $nin: emUso } })
+    .sort({ tentouApagarEm: 1, createdAt: 1 }).select('videoId').limit(LOTE).lean();
+  for (const v of orfaos) {
+    // Conferido de novo: o anúncio pode ter sido salvo agora.
+    if (!(await Ad.exists({ video_id: v.videoId }))) await apagar(v.videoId);
   }
+  const presos = await AnuncioVideo.find({ estado: { $in: FINAIS_COM_FALHA }, foraDoBunny: { $ne: true } })
+    .sort({ tentouApagarEm: 1, createdAt: 1 }).select('videoId').limit(LOTE).lean();
+  for (const v of presos) await tirarDoBunny(v.videoId);
 }
 
 /**
@@ -145,8 +194,8 @@ async function autorizarEnvio({ tamanho, tipo, nome, duracao, largura, altura, a
   if (dasMedidas.length > 0) throw erro(400, dasMedidas[0].mensagem, { problemas: dasMedidas });
   if (!bunnyStream.isConfigured()) throw erro(503, 'O envio de vídeo não está configurado no servidor.');
 
-  await limparOrfaos().catch(e => logger.error('[AnuncioVideo] Falha ao limpar vídeos não salvos', e));
-
+  // A limpeza dos vídeos não salvos é da varredura periódica (varrerVideos):
+  // aqui ela prendia o pedido enquanto o Bunny apagava, um por um.
   let videoId;
   try {
     videoId = await bunnyStream.createVideo(`Anúncio - ${String(nome || 'video')}`.slice(0, 200));
@@ -156,16 +205,22 @@ async function autorizarEnvio({ tamanho, tipo, nome, duracao, largura, altura, a
   }
 
   const expira = Math.floor(Date.now() / 1000) + VALIDADE_SEGUNDOS;
-  await AnuncioVideo.create({
-    videoId,
-    estado: 'enviando',
-    nomeArquivo: nome ? String(nome).slice(0, 200) : undefined,
-    tamanho,
-    tipo: tipoAceito,
-    informado: { duracao: numeroOuNada(duracao), largura: numeroOuNada(largura), altura: numeroOuNada(altura) },
-    autorizadoAte: new Date(expira * 1000),
-    criadoPor: adminId || undefined,
-  });
+  try {
+    await AnuncioVideo.create({
+      videoId,
+      estado: 'enviando',
+      nomeArquivo: nome ? String(nome).slice(0, 200) : undefined,
+      tamanho,
+      tipo: tipoAceito,
+      informado: { duracao: numeroOuNada(duracao), largura: numeroOuNada(largura), altura: numeroOuNada(altura) },
+      autorizadoAte: new Date(expira * 1000),
+      criadoPor: adminId || undefined,
+    });
+  } catch (e) {
+    // Sem o registro, ninguém acharia depois este vídeo vazio no Bunny.
+    await apagarDoBunny(videoId);
+    throw e;
+  }
 
   return {
     videoId,
@@ -176,6 +231,23 @@ async function autorizarEnvio({ tamanho, tipo, nome, duracao, largura, altura, a
     validadeSegundos: VALIDADE_SEGUNDOS,
     tamanhoMaximo: r.LIMITE_BYTES,
   };
+}
+
+/**
+ * O que nem a tela (antes do envio) nem o Bunny (depois da conversão) mediu.
+ * Sem nenhuma das duas medidas, o limite não foi conferido por ninguém
+ * (arquivo que o navegador não lê e que o Bunny devolve sem duração ou
+ * tamanho): o vídeo não pode virar pronto.
+ */
+async function oQueNinguemMediu(videoId, medido) {
+  const doc = await AnuncioVideo.findOne({ videoId }).select('informado').lean();
+  const tela = (doc && doc.informado) || {};
+  const faltou = [];
+  if (!medido.duracao && !numeroOuNada(tela.duracao)) faltou.push('a duração');
+  const proporcaoDoBunny = medido.largura && medido.altura;
+  const proporcaoDaTela = numeroOuNada(tela.largura) && numeroOuNada(tela.altura);
+  if (!proporcaoDoBunny && !proporcaoDaTela) faltou.push('a proporção');
+  return faltou;
 }
 
 /**
@@ -198,6 +270,8 @@ async function atualizarPeloBunny(videoId) {
   let apagarDepois = false;
   if (!video) {
     Object.assign(set, { estado: 'erro', motivo: MOTIVO_SUMIU });
+    // Se o 404 foi passageiro e o vídeo segue lá, apagar resolve (404 conta como apagado).
+    apagarDepois = true;
   } else {
     const estado = ESTADO_DO_OBJETO[video.status] ?? 'processando';
     if (estado === 'erro') {
@@ -209,8 +283,12 @@ async function atualizarPeloBunny(videoId) {
       const ef = r.dimensoesEfetivas(medido);
       set.medido = { ...medido, largura: ef.largura, altura: ef.altura };
       const problemas = r.conferirMedidas(medido, { duracaoInteira: true });
+      const faltou = problemas.length > 0 ? [] : await oQueNinguemMediu(id, medido);
       if (problemas.length > 0) {
         Object.assign(set, { estado: 'recusado', motivo: problemas.map(p => p.mensagem).join(' ') });
+        apagarDepois = true;
+      } else if (faltou.length > 0) {
+        Object.assign(set, { estado: 'recusado', motivo: motivoSemMedidas(faltou) });
         apagarDepois = true;
       } else {
         if (!medido.duracao || !medido.largura || !medido.altura) {
@@ -229,7 +307,7 @@ async function atualizarPeloBunny(videoId) {
   }
 
   const gravou = await AnuncioVideo.updateOne({ videoId: id, estado: { $in: EM_ANDAMENTO } }, { $set: set });
-  if (gravou.modifiedCount > 0 && apagarDepois) await apagarDoBunny(id);
+  if (gravou.modifiedCount > 0 && apagarDepois) await tirarDoBunny(id);
   if (gravou.modifiedCount > 0 && set.estado && set.estado !== 'enviando' && set.estado !== 'processando') {
     logger.info(`[AnuncioVideo] Vídeo ${id}: ${set.estado}${set.motivo ? ` (${set.motivo})` : ''}`);
   }
@@ -272,13 +350,29 @@ async function conferirParaSalvar(videoId) {
   return doc;
 }
 
+/**
+ * Confere o vídeo novo que a edição põe no anúncio `ad` (como está salvo).
+ * Se o anúncio já toca um vídeo (o enviado, pronto, ou o endereço antigo),
+ * a troca só vale com o novo pronto: o antigo é apagado ao salvar, e o novo
+ * ainda pode ser recusado na conversão.
+ */
+async function conferirTroca(ad, novoId) {
+  const doc = await conferirParaSalvar(novoId);
+  if (doc.estado === 'pronto') return doc;
+  const noAr = ad.video_id
+    ? Boolean(await AnuncioVideo.exists({ videoId: ad.video_id, estado: 'pronto' }))
+    : preenchido(ad.video_url);
+  if (noAr) throw erro(409, MOTIVO_TROCA);
+  return doc;
+}
+
 /** Descarta um vídeo enviado e não salvo (o admin trocou ou fechou o cadastro). */
 async function descartar(videoId) {
   const id = String(videoId || '');
   const doc = await AnuncioVideo.findOne({ videoId: id }).lean();
   if (!doc) return { descartado: false };
   if (await Ad.exists({ video_id: id })) throw erro(409, 'Este vídeo está num anúncio salvo. Tire o vídeo do anúncio e salve.');
-  await apagar(id);
+  if (!(await apagar(id))) throw erro(502, 'O Bunny não respondeu agora; o vídeo sai sozinho mais tarde.');
   return { descartado: true };
 }
 
@@ -345,15 +439,50 @@ async function prepararParaOSite(ads) {
   return saida;
 }
 
+/**
+ * Varredura periódica (a cada 10 minutos e na subida do servidor):
+ * - vídeo convertendo sem notícia há 2 minutos é conferido no Bunny. O site
+ *   só lê o banco: com o aviso do webhook perdido, o anúncio ficava sem o
+ *   vídeo até alguém abrir a aba Anúncios;
+ * - os órfãos e o que falhou e ficou no Bunny saem (limparOrfaos).
+ * `agora` só para os testes.
+ */
+async function varrerVideos(agora = Date.now()) {
+  if (!bunnyStream.isConfigured()) return;
+  const limite = new Date(agora - SEM_NOTICIA_MS);
+  const parados = await AnuncioVideo.find({
+    estado: { $in: EM_ANDAMENTO },
+    createdAt: { $lt: limite },
+    $or: [{ consultadoEm: null }, { consultadoEm: { $lt: limite } }],
+  }).sort({ consultadoEm: 1 }).select('videoId').limit(LOTE).lean();
+  for (const v of parados) {
+    await atualizarPeloBunny(v.videoId).catch(e => logger.error(`[AnuncioVideo] Falha ao conferir o vídeo ${v.videoId}`, e));
+  }
+  await limparOrfaos(agora);
+}
+
+let timerDaVarredura = null;
+function iniciarVarreduraDosVideos() {
+  if (process.env.NODE_ENV === 'test') return; // mesma guarda das outras varreduras
+  if (timerDaVarredura) return;
+  const rodar = () => varrerVideos().catch(e => logger.error('[AnuncioVideo] Varredura falhou', e && e.message));
+  timerDaVarredura = setInterval(rodar, INTERVALO_DA_VARREDURA_MS);
+  if (typeof timerDaVarredura.unref === 'function') timerDaVarredura.unref();
+  rodar();
+}
+
 module.exports = {
   autorizarEnvio,
   atualizarPeloBunny,
   aplicarAvisoDoBunny,
   consultar,
   conferirParaSalvar,
+  conferirTroca,
   descartar,
   apagar,
   limparOrfaos,
+  varrerVideos,
+  iniciarVarreduraDosVideos,
   resumo,
   urlsDoVideo,
   anexarAosAnunciosDoAdmin,

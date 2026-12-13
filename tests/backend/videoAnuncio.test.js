@@ -22,8 +22,16 @@
  *   desfaz o pronto; Bunny fora do ar não derruba o webhook;
  * - o aviso de vídeo de anúncio nunca mexe em episódio;
  * - o cadastro aceita anúncio só com vídeo, recusa sem imagem e sem vídeo, e
- *   não aceita vídeo recusado; trocar, tirar ou excluir apaga o vídeo antigo;
- *   vídeo não salvo é descartado (na hora ou depois de um dia);
+ *   não aceita vídeo recusado (nem na edição); trocar, tirar ou excluir apaga
+ *   o vídeo antigo, menos o que outro anúncio usa; vídeo não salvo é
+ *   descartado (na hora ou depois de um dia, pela varredura);
+ * - revisão de 13/12/2026: trocar um vídeo que já toca por outro ainda
+ *   convertendo não se salva (409, o anúncio segue tocando); Bunny que falha
+ *   ao apagar não faz o vídeo sumir de vista (o registro fica e a varredura
+ *   tenta de novo); a limpeza acha o órfão com 20 ou mais vídeos em uso; o
+ *   vídeo vazio sai do Bunny se a gravação falhar; vídeo que ninguém mediu é
+ *   recusado; a varredura confere o vídeo cujo aviso se perdeu; o cliente do
+ *   Bunny lê o JSON de verdade e desiste no prazo;
  * - o site recebe o anúncio sem vídeo EXATAMENTE como antes; com vídeo
  *   pronto, a URL assinada pela mesma conta do episódio; vídeo convertendo
  *   não toca, e anúncio sem imagem e sem vídeo pronto não sai.
@@ -40,7 +48,7 @@ const crypto = require('crypto');
 const db = require('../helpers/db');
 const auth = require('../helpers/auth');
 
-let app, Ad, AnuncioVideo, Episode, Series, bunnyStream, notificationService, recommendationService;
+let app, Ad, AnuncioVideo, Episode, Series, bunnyStream, anuncioVideoService, notificationService, recommendationService;
 
 const BIBLIOTECA = '515151';
 const CHAVE = 'chave-de-teste-nao-e-segredo';
@@ -49,7 +57,7 @@ const SEGREDO_WEBHOOK = 'segredo-webhook-anuncio';
 const CHAVE_TOKEN = 'chave-token-cdn-de-teste';
 const MB = 1024 * 1024;
 
-let criados, apagadosDoBunny, noBunny, consultas, chamadasDeRede, bunnyForaDoAr;
+let criados, apagadosDoBunny, noBunny, consultas, chamadasDeRede, bunnyForaDoAr, apagarFalha;
 const ambiente = {};
 const VARIAVEIS = ['BUNNY_API_KEY', 'BUNNY_LIBRARY_ID', 'BUNNY_CDN_HOSTNAME', 'BUNNY_WEBHOOK_SECRET', 'BUNNY_TOKEN_KEY'];
 let fetchReal;
@@ -62,6 +70,7 @@ beforeAll(async () => {
   Episode = require('../../models/Episode');
   Series = require('../../models/Series');
   bunnyStream = require('../../utils/bunnyStream');
+  anuncioVideoService = require('../../services/anuncioVideoService');
   notificationService = require('../../services/notificationService');
   recommendationService = require('../../services/recommendationService');
   await auth.createUsers(app);
@@ -88,6 +97,8 @@ beforeEach(async () => {
   consultas = [];
   chamadasDeRede = [];
   bunnyForaDoAr = false;
+  apagarFalha = false;
+  bunnyStream.__setFetchForTests(null);
   bunnyStream.__setClientForTests({
     createVideo: async (title) => {
       contador += 1;
@@ -101,7 +112,11 @@ beforeEach(async () => {
       if (bunnyForaDoAr) throw new Error('Bunny fora do ar');
       return noBunny.has(id) ? { ...noBunny.get(id) } : null;
     },
-    deleteVideo: async (id) => { apagadosDoBunny.push(id); noBunny.delete(id); },
+    deleteVideo: async (id) => {
+      if (apagarFalha) throw new Error('Bunny Stream respondeu 503 ao apagar o vídeo');
+      apagadosDoBunny.push(id);
+      noBunny.delete(id);
+    },
   });
   global.fetch = async (url) => { chamadasDeRede.push(String(url)); throw new Error(`chamada de rede em teste: ${url}`); };
   await Ad.deleteMany({});
@@ -421,7 +436,7 @@ describe('cadastro do anúncio com vídeo', () => {
     expect(await ler(id)).toBeNull();
   });
 
-  it('vídeo enviado e não salvo: o descarte apaga; vídeo de anúncio salvo não se descarta (409); o não salvo há mais de um dia sai no próximo envio', async () => {
+  it('vídeo enviado e não salvo: o descarte apaga; vídeo de anúncio salvo não se descarta (409); o não salvo há mais de um dia sai na varredura', async () => {
     const solto = (await pedir()).body.videoId;
     const d = await request(app).delete(`/api/admin/ads/videos/${solto}`).set(admin());
     expect(d.body).toEqual({ descartado: true });
@@ -439,7 +454,7 @@ describe('cadastro do anúncio com vídeo', () => {
     await criar({ title: 'Velho e salvo', video_id: velhoSalvo });
     const ontem = new Date(Date.now() - 25 * 60 * 60 * 1000);
     await AnuncioVideo.collection.updateMany({ videoId: { $in: [esquecido, velhoSalvo] } }, { $set: { createdAt: ontem } });
-    await pedir();
+    await anuncioVideoService.varrerVideos();
     expect(await ler(esquecido)).toBeNull();
     expect(apagadosDoBunny).toContain(esquecido);
     expect(await ler(velhoSalvo)).not.toBeNull();
@@ -521,5 +536,294 @@ describe('o que o site recebe (GET /api/content/ads)', () => {
       expect(a.image_url).toBeTruthy();
     }
     expect(consultas.filter(c => c === convertendo)).toEqual([]);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Revisão de 13/12/2026: defeitos achados por um revisor separado, cada um com
+// o teste que falha sem o conserto (provado numa cópia no scratchpad).
+describe('revisão: a troca de vídeo não deixa o anúncio sem vídeo', () => {
+  const criar = (body) => request(app).post('/api/admin/ads').set(admin()).send(body);
+  const editar = (id, body) => request(app).put(`/api/admin/ads/${id}`).set(admin()).send(body);
+
+  it('anúncio tocando um vídeo: trocar por outro ainda convertendo é 409 e nada muda; com o novo pronto, a troca salva e o antigo sai', async () => {
+    const primeiro = await videoConvertido();
+    const ad = (await criar({ title: 'Toca', video_id: primeiro })).body;
+    const segundo = (await pedir()).body.videoId;
+    noBunny.set(segundo, { status: 3 });
+
+    const cedo = await editar(ad._id, { video_id: segundo });
+    expect(cedo.status).toBe(409);
+    expect(cedo.body.error).toMatch(/ainda está convertendo/);
+    expect((await Ad.findById(ad._id).lean()).video_id).toBe(primeiro);
+    expect(await ler(primeiro)).toMatchObject({ estado: 'pronto' });
+    expect(apagadosDoBunny).toEqual([]);
+    const site = await request(app).get('/api/content/ads');
+    expect(site.body[0].video_url).toContain(`/${primeiro}/play_720p.mp4`);
+
+    // O novo foi recusado: o anúncio nunca perdeu o primeiro.
+    noBunny.set(segundo, { ...VERTICAL_PRONTO, length: 14 });
+    await webhook(segundo, 3);
+    expect((await ler(segundo)).estado).toBe('recusado');
+    expect((await editar(ad._id, { video_id: segundo })).status).toBe(400);
+    expect((await Ad.findById(ad._id).lean()).video_id).toBe(primeiro);
+    expect(await ler(primeiro)).toMatchObject({ estado: 'pronto' });
+
+    // Um terceiro, pronto: agora a troca salva e o primeiro sai.
+    const terceiro = await videoConvertido();
+    const troca = await editar(ad._id, { video_id: terceiro });
+    expect(troca.status).toBe(200);
+    expect(apagadosDoBunny).toContain(primeiro);
+    expect(await ler(primeiro)).toBeNull();
+  });
+
+  it('o endereço antigo digitado também conta como vídeo que toca; anúncio cujo vídeo ainda converte ou falhou troca sem esperar', async () => {
+    const antigo = (await criar({ title: 'Antigo', image_url: 'https://x.test/a.png', video_url: 'https://x.test/antigo.mp4' })).body;
+    const convertendo = (await pedir()).body.videoId;
+    const r = await editar(antigo._id, { video_id: convertendo });
+    expect(r.status).toBe(409);
+    expect((await Ad.findById(antigo._id).lean()).video_url).toBe('https://x.test/antigo.mp4');
+
+    // O vídeo salvo ainda não toca (convertendo): não há o que perder.
+    const v1 = (await pedir()).body.videoId;
+    const ad = (await criar({ title: 'Convertendo', image_url: 'https://x.test/b.png', video_id: v1 })).body;
+    const v2 = (await pedir()).body.videoId;
+    expect((await editar(ad._id, { video_id: v2 })).status).toBe(200);
+    // O salvo foi recusado: também troca sem esperar.
+    const recusado = await videoConvertido({ ...VERTICAL_PRONTO, width: 1920, height: 1080 });
+    const comRecusado = await Ad.create({ title: 'Recusado', image_url: 'https://x.test/c.png', video_id: recusado });
+    const v3 = (await pedir()).body.videoId;
+    expect((await editar(comRecusado._id, { video_id: v3 })).status).toBe(200);
+  });
+});
+
+describe('revisão: o Bunny que falha ao apagar não deixa vídeo perdido', () => {
+  it('descartar, excluir o anúncio e recusar com o Bunny falhando: o registro fica, e a varredura apaga quando o Bunny volta', async () => {
+    const solto = (await pedir()).body.videoId;
+    const doAnuncio = await videoConvertido();
+    const ad = (await request(app).post('/api/admin/ads').set(admin()).send({ title: 'Some', video_id: doAnuncio })).body;
+    apagarFalha = true;
+
+    const d = await request(app).delete(`/api/admin/ads/videos/${solto}`).set(admin());
+    expect(d.status).toBe(502);
+    expect(await ler(solto)).not.toBeNull();
+
+    expect((await request(app).delete(`/api/admin/ads/${ad._id}`).set(admin())).status).toBe(200);
+    expect(await ler(doAnuncio)).not.toBeNull();
+
+    const recusado = await videoConvertido({ ...VERTICAL_PRONTO, length: 30 });
+    expect(await ler(recusado)).toMatchObject({ estado: 'recusado', foraDoBunny: false });
+    expect(noBunny.has(recusado)).toBe(true);
+
+    apagarFalha = false;
+    const ontem = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    await AnuncioVideo.collection.updateMany({ videoId: { $in: [solto, doAnuncio] } }, { $set: { createdAt: ontem } });
+    await anuncioVideoService.varrerVideos();
+    for (const id of [solto, doAnuncio, recusado]) expect(noBunny.has(id)).toBe(false);
+    expect(await ler(solto)).toBeNull();
+    expect(await ler(doAnuncio)).toBeNull();
+    // O recusado fica registrado (o motivo aparece na tela), já fora do Bunny.
+    expect(await ler(recusado)).toMatchObject({ estado: 'recusado', foraDoBunny: true });
+  });
+
+  it('a limpeza acha o órfão mesmo com 20 ou mais vídeos antigos em uso', async () => {
+    for (let i = 0; i < 21; i++) {
+      const v = (await pedir()).body.videoId;
+      await Ad.create({ title: `Em uso ${i}`, image_url: 'https://x.test/a.png', video_id: v });
+    }
+    const orfao = (await pedir()).body.videoId;
+    await AnuncioVideo.collection.updateMany({}, { $set: { createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) } });
+    await anuncioVideoService.limparOrfaos();
+    expect(await ler(orfao)).toBeNull();
+    expect(apagadosDoBunny).toEqual([orfao]);
+    expect(await AnuncioVideo.countDocuments()).toBe(21);
+  });
+
+  it('a gravação do pedido falha depois de o vídeo existir no Bunny: o vídeo vazio sai de lá', async () => {
+    vi.spyOn(AnuncioVideo, 'create').mockRejectedValueOnce(new Error('Mongo fora do ar'));
+    const r = await pedir();
+    expect(r.status).toBe(500);
+    expect(criados).toHaveLength(1);
+    expect(apagadosDoBunny).toHaveLength(1);
+    expect(noBunny.size).toBe(0);
+  });
+});
+
+describe('revisão: o vídeo que ninguém mediu não vira pronto', () => {
+  it('nem a tela nem o Bunny mediram: recusado com o motivo e sai do Bunny; com a medida da tela, fica pronto', async () => {
+    const semMedida = { ...VERTICAL_PRONTO, length: 0, width: 0, height: 0 };
+    const nada = await videoConvertido(semMedida, { tamanho: 5 * MB, tipo: 'video/x-matroska', nome: 'nao-le.mkv' });
+    expect(await ler(nada)).toMatchObject({ estado: 'recusado' });
+    expect((await ler(nada)).motivo).toMatch(/Não deu para conferir a duração e a proporção do vídeo/);
+    expect(apagadosDoBunny).toContain(nada);
+
+    const semDuracao = await videoConvertido({ ...VERTICAL_PRONTO, length: 0 }, { tamanho: 5 * MB, tipo: 'video/webm', nome: 'sem-duracao.webm', largura: 1080, altura: 1920 });
+    expect(await ler(semDuracao)).toMatchObject({ estado: 'recusado' });
+    expect((await ler(semDuracao)).motivo).toMatch(/Não deu para conferir a duração do vídeo/);
+
+    // A tela leu 9,8 s e 1080x1920 antes do envio (BOM): essa conferência vale.
+    const comTela = await videoConvertido(semMedida);
+    expect((await ler(comTela)).estado).toBe('pronto');
+  });
+});
+
+describe('revisão: a varredura periódica', () => {
+  it('vídeo salvo convertendo cujo aviso do Bunny se perdeu: a varredura confere e o anúncio passa a tocar no site', async () => {
+    const id = (await pedir()).body.videoId;
+    await request(app).post('/api/admin/ads').set(admin()).send({ title: 'Sem aviso', video_id: id });
+    noBunny.set(id, { ...VERTICAL_PRONTO });
+    expect((await request(app).get('/api/content/ads')).body).toEqual([]);
+
+    await anuncioVideoService.varrerVideos(Date.now() + 3 * 60 * 1000);
+    expect((await ler(id)).estado).toBe('pronto');
+    const site = await request(app).get('/api/content/ads');
+    expect(site.body[0].video_url).toContain(`/${id}/play_720p.mp4`);
+  });
+
+  it('o servidor liga a varredura na subida (guarda estática do server.js); em teste ela não liga timer', () => {
+    const fonte = require('fs').readFileSync(require('path').join(__dirname, '../../server.js'), 'utf8');
+    expect(fonte).toContain("require('./services/anuncioVideoService').iniciarVarreduraDosVideos();");
+    expect(() => anuncioVideoService.iniciarVarreduraDosVideos()).not.toThrow();
+  });
+
+  it('vídeo que acabou de ser pedido ou que a tela consultou agora não é conferido de novo', async () => {
+    const recente = (await pedir()).body.videoId;
+    await anuncioVideoService.varrerVideos();
+    expect(consultas).toEqual([]);
+    const consultado = (await pedir()).body.videoId;
+    await AnuncioVideo.updateOne({ videoId: consultado }, { $set: { createdAt: new Date(Date.now() - 10 * 60 * 1000), consultadoEm: new Date() } });
+    await anuncioVideoService.varrerVideos();
+    expect(consultas).toEqual([]);
+    expect(recente).not.toBe(consultado);
+  });
+});
+
+describe('revisão: testes que faltavam', () => {
+  const criar = (body) => request(app).post('/api/admin/ads').set(admin()).send(body);
+  const editar = (id, body) => request(app).put(`/api/admin/ads/${id}`).set(admin()).send(body);
+
+  it('a consulta do estado do vídeo também é só do admin: sem login 401, conta comum 403, e o Bunny não é consultado', async () => {
+    const id = (await pedir()).body.videoId;
+    expect((await request(app).get(`/api/admin/ads/videos/${id}`)).status).toBe(401);
+    expect((await request(app).get(`/api/admin/ads/videos/${id}`).set(usuario())).status).toBe(403);
+    expect(consultas).toEqual([]);
+  });
+
+  it('a edição também não aceita vídeo recusado, com erro ou desconhecido (400 com o motivo)', async () => {
+    const ad = (await criar({ title: 'Edição', image_url: 'https://x.test/a.png' })).body;
+    const recusado = await videoConvertido({ ...VERTICAL_PRONTO, length: 20 });
+    let r = await editar(ad._id, { video_id: recusado });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/20 s; o limite é 10 s/);
+    r = await editar(ad._id, { video_id: await videoConvertido({ status: 5 }) });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/conversão do vídeo falhou/);
+    expect((await editar(ad._id, { video_id: 'nao-existe' })).status).toBe(400);
+    expect((await Ad.findById(ad._id).lean()).video_id).toBeNull();
+  });
+
+  it('vídeo usado por dois anúncios: trocar ou excluir um deles não apaga o vídeo do outro', async () => {
+    const comum = await videoConvertido();
+    const a = (await criar({ title: 'A', video_id: comum })).body;
+    const b = (await criar({ title: 'B', video_id: comum })).body;
+    const outro = await videoConvertido();
+    expect((await editar(a._id, { video_id: outro })).status).toBe(200);
+    expect(apagadosDoBunny).toEqual([]);
+    expect(await ler(comum)).not.toBeNull();
+
+    const c = (await criar({ title: 'C', video_id: outro })).body;
+    expect((await request(app).delete(`/api/admin/ads/${a._id}`).set(admin())).status).toBe(200);
+    expect(apagadosDoBunny).toEqual([]);
+    expect(await ler(outro)).not.toBeNull();
+
+    expect((await request(app).delete(`/api/admin/ads/${b._id}`).set(admin())).status).toBe(200);
+    expect(apagadosDoBunny).toEqual([comum]);
+    expect(c.video_id).toBe(outro);
+  });
+
+  it('o estado final não volta atrás nem por uma consulta direta ao Bunny (dois avisos ao mesmo tempo)', async () => {
+    const id = await videoConvertido();
+    noBunny.set(id, { status: 3 });
+    await anuncioVideoService.atualizarPeloBunny(id);
+    expect((await ler(id)).estado).toBe('pronto');
+    const recusado = await videoConvertido({ ...VERTICAL_PRONTO, length: 30 });
+    noBunny.set(recusado, { ...VERTICAL_PRONTO });
+    await anuncioVideoService.atualizarPeloBunny(recusado);
+    expect((await ler(recusado)).estado).toBe('recusado');
+  });
+
+  it('a tela pergunta a cada poucos segundos, mas o servidor consulta o Bunny no máximo uma vez nesse intervalo', async () => {
+    const id = (await pedir()).body.videoId;
+    noBunny.set(id, { status: 3 });
+    await request(app).get(`/api/admin/ads/videos/${id}`).set(admin());
+    await request(app).get(`/api/admin/ads/videos/${id}`).set(admin());
+    await request(app).get('/api/admin/ads').set(admin());
+    expect(consultas.filter(c => c === id)).toHaveLength(1);
+  });
+
+  it('a consulta manual do admin (GET /api/bunny/video-status) com vídeo de anúncio não mexe em episódio', async () => {
+    const id = (await pedir()).body.videoId;
+    const serie = await Series.create({ title: `Obra ${Date.now()}`, genre: 'x', content_type: 'vcine', isPublished: true });
+    const ep = await Episode.create({ seriesId: serie._id, title: 'Ep', episode_number: 1, status: 'processing', bunnyVideoId: id });
+    noBunny.set(id, { ...VERTICAL_PRONTO });
+    const pedidos = [];
+    global.fetch = async (url) => { pedidos.push(String(url)); return { ok: true, status: 200, json: async () => ({ status: 4 }) }; };
+    const r = await request(app).get(`/api/bunny/video-status/${id}`).set(admin());
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ videoDeAnuncio: true, anuncio: { videoId: id, estado: 'pronto' } });
+    const depois = await Episode.findById(ep._id).lean();
+    expect(depois.status).toBe('processing');
+    expect(depois.video_url).toBeUndefined();
+    expect(pedidos).toEqual([`https://video.bunnycdn.com/library/${BIBLIOTECA}/videos/${id}`]);
+  });
+});
+
+describe('revisão: o cliente do Bunny Stream de verdade (utils/bunnyStream, com fetch falso)', () => {
+  const resposta = (status, corpo) => ({ ok: status >= 200 && status < 300, status, json: async () => corpo });
+
+  it('getVideo lê os campos do JSON do Bunny; 404 é null; outro erro lança; deleteVideo aceita 404; createVideo devolve o guid', async () => {
+    bunnyStream.__setClientForTests(null);
+    const pedidos = [];
+    let proxima = resposta(200, {
+      guid: 'g1', title: 'Anúncio', status: 4, length: 10, width: 1920, height: 1080, rotation: 90,
+      availableResolutions: '240p,360p,480p,720p', hasMP4Fallback: true, thumbnailFileName: 'thumbnail.jpg',
+      storageSize: 123456, encodeProgress: 100,
+    });
+    bunnyStream.__setFetchForTests(async (url, opcoes) => { pedidos.push({ url, metodo: opcoes.method, chave: opcoes.headers.AccessKey, corpo: opcoes.body }); return proxima; });
+
+    expect(await bunnyStream.getVideo('g1')).toEqual({
+      status: 4, length: 10, width: 1920, height: 1080, rotation: 90,
+      availableResolutions: '240p,360p,480p,720p', hasMP4Fallback: true, thumbnailFileName: 'thumbnail.jpg',
+    });
+    expect(pedidos[0]).toMatchObject({ url: `https://video.bunnycdn.com/library/${BIBLIOTECA}/videos/g1`, metodo: 'GET', chave: CHAVE });
+
+    proxima = resposta(404, {});
+    expect(await bunnyStream.getVideo('g1')).toBeNull();
+    proxima = resposta(500, {});
+    await expect(bunnyStream.getVideo('g1')).rejects.toThrow(/500/);
+
+    proxima = resposta(404, {});
+    await expect(bunnyStream.deleteVideo('g1')).resolves.toBeUndefined();
+    proxima = resposta(503, {});
+    await expect(bunnyStream.deleteVideo('g1')).rejects.toThrow(/503/);
+
+    proxima = resposta(200, { guid: 'novo-guid' });
+    expect(await bunnyStream.createVideo('Anúncio - promo.mp4')).toBe('novo-guid');
+    expect(pedidos.at(-1)).toMatchObject({ metodo: 'POST', corpo: JSON.stringify({ title: 'Anúncio - promo.mp4' }) });
+  });
+
+  it('Bunny que não responde: a chamada desiste no prazo (antes, esperava até 5 minutos e prendia a lista de anúncios do admin)', async () => {
+    bunnyStream.__setClientForTests(null);
+    // Como o fetch de verdade: só desiste se o pedido levar um sinal de cancelamento.
+    bunnyStream.__setFetchForTests((url, opcoes) => new Promise((_, rejeitar) => {
+      opcoes?.signal?.addEventListener('abort', () => rejeitar(opcoes.signal.reason));
+    }), { prazoMs: 50 });
+    const resultado = await Promise.race([
+      bunnyStream.getVideo('lento').then(() => 'respondeu', e => e),
+      new Promise(r => setTimeout(() => r('sem prazo'), 1500)),
+    ]);
+    expect(resultado).toBeInstanceOf(Error);
+    expect(resultado.message).toMatch(/Bunny Stream não respondeu em 1 s/);
+    expect(bunnyStream.PRAZO_PADRAO_MS).toBeLessThan(60000);
   });
 });

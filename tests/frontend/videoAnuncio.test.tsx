@@ -222,11 +222,13 @@ describe('envio do vídeo no cadastro (VideoDoAnuncio)', () => {
     expect(onMudar).toHaveBeenLastCalledWith({ videoId: null, ocupado: true });
 
     await act(async () => { terminarEnvio(); });
-    expect(await screen.findByTestId('anuncio-video-processando')).toBeInTheDocument();
+    // Anúncio novo (nada tocando): pode salvar enquanto converte.
+    expect(await screen.findByTestId('anuncio-video-processando')).toHaveTextContent('pode salvar o anúncio');
+    expect(screen.getByTestId('anuncio-video-processando')).toHaveTextContent('Se o vídeo for recusado, o motivo aparece na lista de anúncios.');
     expect(onMudar).toHaveBeenLastCalledWith({ videoId: 'vid-anuncio-1', ocupado: false });
 
     vi.mocked(api.getEstadoVideoAnuncio).mockResolvedValue({ videoId: 'vid-anuncio-1', estado: 'pronto', motivo: null, duracao: 10, largura: 1080, altura: 1920, pronto: true, video_url: 'https://cdn.test/vid-anuncio-1/play_720p.mp4?token=t&expires=1', capa_url: null });
-    expect(await screen.findByTestId('anuncio-video-pronto')).toHaveTextContent('Vídeo pronto: 10 s, 1080x1920.');
+    expect(await screen.findByTestId('anuncio-video-pronto')).toHaveTextContent('Vídeo pronto: 10 s, original 1080x1920.');
     expect(api.getEstadoVideoAnuncio).toHaveBeenCalledWith('vid-anuncio-1');
     expect(screen.getByTestId('anuncio-video')).toHaveAttribute('src', 'https://cdn.test/vid-anuncio-1/play_720p.mp4?token=t&expires=1');
     expect(api.descartarVideoAnuncio).not.toHaveBeenCalled();
@@ -287,9 +289,10 @@ describe('envio do vídeo no cadastro (VideoDoAnuncio)', () => {
   it('vídeo que o anúncio já tinha salvo: aparece pronto; trocar ou tirar NÃO o descarta (sai quando o anúncio for salvo)', async () => {
     const salvo = { videoId: 'vid-salvo', estado: 'pronto' as const, motivo: null, duracao: 8, largura: 720, altura: 1280, pronto: true, video_url: null, capa_url: null };
     const { onMudar } = montar({ salvo });
-    expect(screen.getByTestId('anuncio-video-pronto')).toHaveTextContent('Vídeo pronto: 8 s, 720x1280.');
+    expect(screen.getByTestId('anuncio-video-pronto')).toHaveTextContent('Vídeo pronto: 8 s, original 720x1280.');
     escolher(arquivo());
-    await waitFor(() => expect(onMudar).toHaveBeenLastCalledWith({ videoId: 'vid-anuncio-1', ocupado: false }));
+    // A troca de um vídeo que toca espera o novo ficar pronto (ocupado).
+    await waitFor(() => expect(onMudar).toHaveBeenLastCalledWith({ videoId: 'vid-anuncio-1', ocupado: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Tirar o vídeo' }));
     expect(api.descartarVideoAnuncio).toHaveBeenCalledTimes(1);
     expect(api.descartarVideoAnuncio).toHaveBeenCalledWith('vid-anuncio-1');
@@ -304,7 +307,7 @@ describe('envio do vídeo no cadastro (VideoDoAnuncio)', () => {
     vi.mocked(api.getEstadoVideoAnuncio).mockResolvedValue({ videoId: 'vid-anuncio-1', estado: 'recusado', motivo: 'O vídeo está na horizontal (1920x1080).', duracao: null, largura: null, altura: null, pronto: false });
     expect(await screen.findByRole('alert')).toHaveTextContent('O anúncio continua com o vídeo anterior.');
     expect(onMudar).toHaveBeenLastCalledWith({ videoId: 'vid-salvo', ocupado: false });
-    expect(screen.getByTestId('anuncio-video-pronto')).toHaveTextContent('8 s, 720x1280');
+    expect(screen.getByTestId('anuncio-video-pronto')).toHaveTextContent('8 s, original 720x1280');
   });
 
   it('anúncio aberto com o vídeo salvo recusado: o motivo aparece e o formulário salva sem ele', async () => {
@@ -312,6 +315,45 @@ describe('envio do vídeo no cadastro (VideoDoAnuncio)', () => {
     const { onMudar } = montar({ salvo });
     expect(screen.getByRole('alert')).toHaveTextContent('O vídeo deste anúncio não serve: O vídeo tem 30 s; o limite é 10 s.');
     expect(onMudar).toHaveBeenCalledWith({ videoId: null, ocupado: false });
+  });
+
+  it('revisão: trocar o vídeo que já toca espera o novo ficar pronto (o anúncio segue com o atual) e libera quando fica', async () => {
+    const salvo = { videoId: 'vid-salvo', estado: 'pronto' as const, motivo: null, duracao: 8, largura: 720, altura: 1280, pronto: true, video_url: null, capa_url: null };
+    const { onMudar } = montar({ salvo });
+    escolher(arquivo());
+    expect(await screen.findByTestId('anuncio-video-processando')).toHaveTextContent('O anúncio segue com o vídeo atual; a troca pode ser salva quando a conversão terminar.');
+    expect(onMudar).toHaveBeenLastCalledWith({ videoId: 'vid-anuncio-1', ocupado: true });
+    vi.mocked(api.getEstadoVideoAnuncio).mockResolvedValue({ videoId: 'vid-anuncio-1', estado: 'pronto', motivo: null, duracao: 9, largura: 1080, altura: 1920, pronto: true, video_url: null, capa_url: null });
+    await screen.findByTestId('anuncio-video-pronto');
+    expect(onMudar).toHaveBeenLastCalledWith({ videoId: 'vid-anuncio-1', ocupado: false });
+  });
+
+  it('revisão: o endereço antigo também conta como vídeo que toca (videoNoAr)', async () => {
+    const { onMudar } = montar({ videoNoAr: true });
+    escolher(arquivo());
+    expect(await screen.findByTestId('anuncio-video-processando')).toHaveTextContent('O anúncio segue com o vídeo atual');
+    expect(onMudar).toHaveBeenLastCalledWith({ videoId: 'vid-anuncio-1', ocupado: true });
+  });
+
+  it('revisão: "Voltar ao vídeo salvo" descarta o novo e devolve o salvo ao formulário', async () => {
+    const salvo = { videoId: 'vid-salvo', estado: 'pronto' as const, motivo: null, duracao: 8, largura: 720, altura: 1280, pronto: true, video_url: null, capa_url: null };
+    const { onMudar } = montar({ salvo });
+    expect(screen.queryByRole('button', { name: 'Voltar ao vídeo salvo' })).not.toBeInTheDocument();
+    escolher(arquivo());
+    await screen.findByTestId('anuncio-video-processando');
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao vídeo salvo' }));
+    expect(api.descartarVideoAnuncio).toHaveBeenCalledWith('vid-anuncio-1');
+    expect(api.descartarVideoAnuncio).not.toHaveBeenCalledWith('vid-salvo');
+    expect(onMudar).toHaveBeenLastCalledWith({ videoId: 'vid-salvo', ocupado: false });
+    expect(screen.getByTestId('anuncio-video-pronto')).toHaveTextContent('8 s, original 720x1280');
+  });
+
+  it('revisão: a prévia do vídeo pronto não abre: o aviso aparece em vez de um quadro preto calado', async () => {
+    const salvo = { videoId: 'vid-salvo', estado: 'pronto' as const, motivo: null, duracao: 8, largura: 720, altura: 1280, pronto: true, video_url: 'https://cdn.test/vid-salvo/play_720p.mp4?token=t&expires=1', capa_url: null };
+    montar({ salvo });
+    expect(screen.queryByTestId('anuncio-video-previa-falhou')).not.toBeInTheDocument();
+    fireEvent.error(screen.getByTestId('anuncio-video'));
+    expect(await screen.findByTestId('anuncio-video-previa-falhou')).toHaveTextContent('A prévia não abriu neste navegador.');
   });
 
   it('fechar o cadastro no meio do envio cancela o envio e descarta o vídeo', async () => {
@@ -516,9 +558,52 @@ describe('cadastro do anúncio no Painel Admin (AdminDashboard)', () => {
 
     vi.mocked(api.descartarVideoAnuncio).mockClear();
     fireEvent.click(screen.getByTitle('Editar'));
-    expect(screen.getByTestId('anuncio-video-pronto')).toHaveTextContent('8 s, 720x1280');
+    expect(screen.getByTestId('anuncio-video-pronto')).toHaveTextContent('8 s, original 720x1280');
     fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
     expect(api.descartarVideoAnuncio).not.toHaveBeenCalled();
+  });
+
+  it('revisão: editar um anúncio que já toca vídeo e trocar o vídeo: o salvar espera o novo ficar pronto, e o pedido não leva o endereço antigo', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const comVideo = { _id: 'ad-1', title: 'Toca', video_id: 'vid-salvo', isActive: true, video: { videoId: 'vid-salvo', estado: 'pronto', motivo: null, duracao: 8, largura: 720, altura: 1280, pronto: true, video_url: null, capa_url: null } };
+      vi.mocked(api.updateAd).mockImplementation(async (_id: any, d: any) => ({ ...comVideo, ...d }));
+      await abrir([comVideo]);
+      fireEvent.click(await screen.findByTitle('Editar'));
+      const salvar = () => screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' });
+      expect(salvar()).toBeEnabled();
+      escolherVideo();
+      expect(await screen.findByTestId('anuncio-video-processando')).toHaveTextContent('O anúncio segue com o vídeo atual');
+      expect(salvar()).toBeDisabled();
+
+      vi.mocked(api.getEstadoVideoAnuncio).mockResolvedValue({ videoId: 'vid-anuncio-1', estado: 'pronto', motivo: null, duracao: 9, largura: 1080, altura: 1920, pronto: true, video_url: null, capa_url: null });
+      // A consulta é a cada 5 s (o efeito que a agenda pode rodar depois do primeiro avanço).
+      for (let i = 0; i < 3 && !screen.queryByTestId('anuncio-video-pronto'); i++) {
+        await act(async () => { vi.advanceTimersByTime(5100); });
+      }
+      await screen.findByTestId('anuncio-video-pronto');
+      expect(salvar()).toBeEnabled();
+      fireEvent.click(salvar());
+      await waitFor(() => expect(api.updateAd).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(api.updateAd).mock.calls[0][1]).toMatchObject({ video_id: 'vid-anuncio-1', video_url: '' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('revisão: anúncio com vídeo por endereço antigo: a troca espera, e tirar o vídeo novo devolve o endereço ao formulário', async () => {
+    const antigo = { _id: 'ad-2', title: 'Antigo', image_url: 'https://x.test/a.png', video_url: 'https://x.test/antigo.mp4', isActive: true };
+    await abrir([antigo]);
+    fireEvent.click(await screen.findByTitle('Editar'));
+    expect(screen.getByText(/Vídeo por endereço \(cadastro antigo\)/)).toBeInTheDocument();
+    escolherVideo();
+    expect(await screen.findByTestId('anuncio-video-processando')).toHaveTextContent('O anúncio segue com o vídeo atual');
+    expect(screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' })).toBeDisabled();
+    expect(screen.queryByText(/Vídeo por endereço \(cadastro antigo\)/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tirar o vídeo' }));
+    expect(screen.getByText('https://x.test/antigo.mp4')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' })).toBeEnabled();
   });
 
   it('a lista mostra o estado do vídeo, e o anúncio sem imagem usa a capa do Bunny na miniatura', async () => {
@@ -532,7 +617,69 @@ describe('cadastro do anúncio no Painel Admin (AdminDashboard)', () => {
     expect(screen.getByTestId('anuncio-selo-video-b')).toHaveTextContent('VÍDEO PRONTO');
     expect(screen.getByTestId('anuncio-selo-video-c')).toHaveTextContent('VÍDEO RECUSADO');
     expect(screen.getByTestId('anuncio-selo-video-c')).toHaveAttribute('title', 'O vídeo tem 30 s; o limite é 10 s.');
+    // Revisão de 13/12: o motivo também à vista (tooltip não aparece em tela de toque).
+    expect(screen.getByTestId('anuncio-motivo-video-c')).toHaveTextContent('O vídeo tem 30 s; o limite é 10 s.');
+    expect(screen.queryByTestId('anuncio-motivo-video-a')).not.toBeInTheDocument();
     expect(screen.queryByTestId('anuncio-selo-video-d')).not.toBeInTheDocument();
     expect(screen.getByAltText('Pronto sem imagem')).toHaveAttribute('src', 'https://cdn.test/v2/thumbnail.jpg?token=t');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Revisão de 13/12: a leitura do arquivo DE VERDADE (no resto do arquivo ela é falsa).
+describe('lerMedidasDoVideo (utils/medidasDoVideo, a implementação real)', () => {
+  function videoFalso(props: Record<string, any>) {
+    const ouvintes: Record<string, Function[]> = {};
+    const v: any = {
+      ...props,
+      addEventListener: (e: string, f: Function) => { (ouvintes[e] ||= []).push(f); },
+      removeEventListener: (e: string, f: Function) => { ouvintes[e] = (ouvintes[e] || []).filter(x => x !== f); },
+      removeAttribute: vi.fn(), load: vi.fn(),
+      emitir: (e: string) => (ouvintes[e] || []).slice().forEach(f => f()),
+    };
+    return v;
+  }
+  let real: typeof import('../../utils/medidasDoVideo');
+  beforeEach(async () => {
+    real = await vi.importActual<typeof import('../../utils/medidasDoVideo')>('../../utils/medidasDoVideo');
+    (URL as any).createObjectURL = vi.fn(() => 'blob:falso');
+    (URL as any).revokeObjectURL = vi.fn();
+  });
+
+  it('lê a duração e o tamanho quando o navegador carrega os metadados, e solta o endereço do arquivo', async () => {
+    const v = videoFalso({ duration: 9.6, videoWidth: 1080, videoHeight: 1920 });
+    const p = real.lerMedidasDoVideo(new Blob(['x']), { criarVideo: () => v });
+    v.emitir('loadedmetadata');
+    expect(await p).toEqual({ duracao: 9.6, largura: 1080, altura: 1920 });
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:falso');
+  });
+
+  it('WebM sem duração no cabeçalho (Infinity) e arquivo só de áudio: devolve só o que mediu', async () => {
+    const webm = videoFalso({ duration: Infinity, videoWidth: 720, videoHeight: 1280 });
+    const p1 = real.lerMedidasDoVideo(new Blob(['x']), { criarVideo: () => webm });
+    webm.emitir('loadedmetadata');
+    expect(await p1).toEqual({ duracao: null, largura: 720, altura: 1280 });
+
+    const audio = videoFalso({ duration: 8, videoWidth: 0, videoHeight: 0 });
+    const p2 = real.lerMedidasDoVideo(new Blob(['x']), { criarVideo: () => audio });
+    audio.emitir('loadedmetadata');
+    expect(await p2).toEqual({ duracao: 8, largura: null, altura: null });
+  });
+
+  it('o navegador não consegue ler (erro) ou demora demais: null, e o envio segue sem medidas', async () => {
+    const quebrado = videoFalso({});
+    const p1 = real.lerMedidasDoVideo(new Blob(['x']), { criarVideo: () => quebrado });
+    quebrado.emitir('error');
+    expect(await p1).toBeNull();
+
+    vi.useFakeTimers();
+    try {
+      const lento = videoFalso({});
+      const p2 = real.lerMedidasDoVideo(new Blob(['x']), { criarVideo: () => lento, tempoLimiteMs: 50 });
+      vi.advanceTimersByTime(60);
+      expect(await p2).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

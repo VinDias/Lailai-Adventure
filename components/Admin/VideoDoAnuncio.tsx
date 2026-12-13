@@ -24,10 +24,13 @@ import VideoAnuncioPlayer from '../VideoAnuncioPlayer';
  * depois da conversão, com as medidas do Bunny.
  *
  * O formulário recebe por `onMudar` o vídeo que vai no anúncio (`videoId`,
- * null = sem vídeo) e se o envio ainda está em andamento (`ocupado`: o botão
- * de salvar espera). Vídeo enviado aqui e trocado ou tirado antes de salvar
- * é descartado no servidor; o que o anúncio já tinha salvo só sai quando o
- * formulário é salvo (routes/ads.js).
+ * null = sem vídeo) e se o salvar precisa esperar (`ocupado`): enquanto o
+ * arquivo sobe e, quando o anúncio já toca um vídeo (`videoNoAr`), enquanto
+ * o novo converte. A troca só se salva com o novo pronto: o vídeo que toca é
+ * apagado ao salvar, e o novo ainda pode ser recusado na conversão (o
+ * servidor confere o mesmo, routes/ads.js). Vídeo enviado aqui e trocado ou
+ * tirado antes de salvar é descartado no servidor; o que o anúncio já tinha
+ * salvo só sai quando o formulário é salvo.
  */
 
 export const INTERVALO_DE_CONSULTA_MS = 5000;
@@ -43,6 +46,11 @@ export interface MudancaDoVideo {
 interface Props {
   /** O vídeo que o anúncio tem salvo (ao editar), como veio da lista. */
   salvo?: EstadoVideoAnuncio | null;
+  /**
+   * O anúncio salvo já toca um vídeo: o salvo pronto (o padrão) ou um
+   * endereço antigo digitado. A troca espera o vídeo novo ficar pronto.
+   */
+  videoNoAr?: boolean;
   onMudar: (mudanca: MudancaDoVideo) => void;
   /** Para os testes: o envio ao Bunny e a leitura do arquivo são falsos. */
   enviar?: (opcoes: OpcoesEnvioTus) => Promise<unknown>;
@@ -59,8 +67,12 @@ function etapaDe(v: EstadoVideoAnuncio | null): Etapa {
 
 const emSegundos = (s: number) => (Math.round(s * 10) / 10).toString().replace('.', ',');
 
-const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, onMudar, enviar = enviarVideoTus, lerMedidas = lerMedidasDoVideo, intervaloDeConsultaMs = INTERVALO_DE_CONSULTA_MS }) => {
+const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, videoNoAr, onMudar, enviar = enviarVideoTus, lerMedidas = lerMedidasDoVideo, intervaloDeConsultaMs = INTERVALO_DE_CONSULTA_MS }) => {
   const salvoValido = salvo && !FALHOU.includes(salvo.estado) ? salvo : null;
+  const noAr = videoNoAr ?? salvo?.estado === 'pronto';
+  /** Este vídeo troca um que já toca: o salvar espera ele ficar pronto. */
+  const trocaEspera = (id: string | null | undefined) => Boolean(id) && noAr && id !== salvo?.videoId;
+  const [previaFalhou, setPreviaFalhou] = useState<string | null>(null);
   const [video, setVideo] = useState<EstadoVideoAnuncio | null>(salvoValido);
   const [etapa, setEtapa] = useState<Etapa>(etapaDe(salvoValido));
   const [erro, setErro] = useState<string | null>(salvo && FALHOU.includes(salvo.estado) ? `O vídeo deste anúncio não serve: ${salvo.motivo || 'a conversão falhou'}. Escolha outro vídeo.` : null);
@@ -115,7 +127,7 @@ const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, onMudar, enviar = envia
       try {
         const r = await api.getEstadoVideoAnuncio(videoId);
         if (cancelado) return;
-        if (r.estado === 'pronto') { setVideo(r); setEtapa('pronto'); return; }
+        if (r.estado === 'pronto') { setVideo(r); setEtapa('pronto'); onMudarRef.current({ videoId, ocupado: false }); return; }
         if (FALHOU.includes(r.estado)) {
           const anterior = salvoValido && salvoValido.videoId !== videoId ? salvoValido : null;
           enviadosAqui.current.delete(videoId);
@@ -186,7 +198,7 @@ const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, onMudar, enviar = envia
       setVideo(novo);
       setProgresso(null);
       setEtapa('processando');
-      onMudarRef.current({ videoId: novoId, ocupado: false });
+      onMudarRef.current({ videoId: novoId, ocupado: trocaEspera(novoId) });
     } catch (e: any) {
       emEnvio.current = null;
       if (novoId) descartarSeForDaqui(novoId);
@@ -206,6 +218,14 @@ const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, onMudar, enviar = envia
     setErro(null);
     voltarPara(null);
   };
+
+  /** Desiste da troca: o vídeo novo sai e o formulário volta ao salvo. */
+  const voltarAoSalvo = () => {
+    descartarSeForDaqui(video?.videoId);
+    setErro(null);
+    voltarPara(salvoValido);
+  };
+  const trocandoOSalvo = Boolean(salvoValido && video && video.videoId !== salvoValido.videoId);
 
   const pct = progresso && progresso.total > 0 ? Math.min(100, Math.round((progresso.enviados / progresso.total) * 100)) : 0;
   const mb = (b: number) => (b / MB).toFixed(b >= 10 * MB ? 0 : 1).replace('.', ',');
@@ -232,7 +252,9 @@ const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, onMudar, enviar = envia
 
       {etapa === 'processando' && (
         <p role="status" data-testid="anuncio-video-processando" className="text-xs font-bold text-amber-400">
-          Vídeo enviado. O Bunny está convertendo; pode salvar o anúncio: ele passa a tocar o vídeo quando a conversão terminar.
+          {trocaEspera(video?.videoId)
+            ? 'Vídeo enviado. O Bunny está convertendo. O anúncio segue com o vídeo atual; a troca pode ser salva quando a conversão terminar.'
+            : 'Vídeo enviado. O Bunny está convertendo; pode salvar o anúncio: ele passa a tocar o vídeo quando a conversão terminar. Se o vídeo for recusado, o motivo aparece na lista de anúncios.'}
         </p>
       )}
 
@@ -240,12 +262,19 @@ const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, onMudar, enviar = envia
         <div className="flex gap-3 items-start">
           {video.video_url && (
             <div className="w-20 shrink-0 aspect-[9/16] rounded-lg overflow-hidden bg-black border border-white/10">
-              <VideoAnuncioPlayer src={video.video_url} poster={video.capa_url || undefined} muted className="w-full h-full object-cover" />
+              <VideoAnuncioPlayer key={video.videoId} src={video.video_url} poster={video.capa_url || undefined} muted className="w-full h-full object-cover" onError={() => setPreviaFalhou(video.videoId)} />
             </div>
           )}
-          <p role="status" data-testid="anuncio-video-pronto" className="text-xs font-bold text-emerald-400">
-            Vídeo pronto{video.duracao ? `: ${emSegundos(video.duracao)} s` : ''}{video.largura && video.altura ? `, ${video.largura}x${video.altura}` : ''}.
-          </p>
+          <div className="space-y-1">
+            <p role="status" data-testid="anuncio-video-pronto" className="text-xs font-bold text-emerald-400">
+              Vídeo pronto{video.duracao ? `: ${emSegundos(video.duracao)} s` : ''}{video.largura && video.altura ? `, original ${video.largura}x${video.altura}` : ''}.
+            </p>
+            {previaFalhou === video.videoId && (
+              <p data-testid="anuncio-video-previa-falhou" className="text-xs font-bold text-amber-400">
+                A prévia não abriu neste navegador. No site, quando o vídeo não toca, o anúncio mostra a imagem.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -263,6 +292,11 @@ const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, onMudar, enviar = envia
               onChange={e => { const f = e.target.files?.[0] ?? null; e.target.value = ''; escolher(f); }}
             />
           </label>
+        )}
+        {trocandoOSalvo && (etapa === 'pronto' || etapa === 'processando') && (
+          <button type="button" onClick={voltarAoSalvo} className="px-4 py-2 rounded-xl bg-white/5 text-[11px] font-black uppercase tracking-widest text-zinc-300 hover:bg-white/10">
+            Voltar ao vídeo salvo
+          </button>
         )}
         {video && (etapa === 'pronto' || etapa === 'processando') && (
           <button type="button" onClick={remover} className="px-4 py-2 rounded-xl bg-rose-600/10 text-[11px] font-black uppercase tracking-widest text-rose-500 hover:bg-rose-600 hover:text-white">

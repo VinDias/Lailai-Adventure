@@ -132,7 +132,8 @@ router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
     const unset = {};
     if ('video_id' in mudancas) {
       const novo = mudancas.video_id === null || mudancas.video_id === '' ? null : mudancas.video_id;
-      if (novo !== null && novo !== atual.video_id) await anuncioVideo.conferirParaSalvar(novo);
+      // Vídeo novo: recusado e com erro não entram; trocando um que já toca, só pronto.
+      if (novo !== null && novo !== atual.video_id) await anuncioVideo.conferirTroca(atual, novo);
       mudancas.video_id = novo === null ? null : String(novo).trim();
       // O vídeo enviado substitui o endereço antigo digitado.
       if (novo !== null) { delete mudancas.video_url; unset.video_url = 1; }
