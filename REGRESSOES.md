@@ -101,6 +101,34 @@ Os 12 foram aprovados.
 | `6615c15` | 2026-03-12 | fix: use _id for Series (MongoDB) and deduplicate Stripe customers | `tests/backend/paymentCheckout.test.js` | coberto-novo | medio |
 | `2f30192` | 2026-03-12 | fix: optional chaining on req.cookies in verifyToken to prevent 500 on payment routes | `tests/backend/paymentCheckout.test.js` | coberto-novo | alto |
 
+## 13/12/2026: o Desfazer fora do quadro do idioma, no celular (fase 8, frente 1)
+
+**Não voltou: apareceu agora**, na conferência das telas da edição pelo autor
+em 360, 390, 768 e 1280 px (Chromium do Playwright, dados de teste locais;
+capturas em `~/projects/lorfrux/docs/fase8-capturas-2026-12-13/`). Na janela
+"Legendas e capas por idioma" (e "Capas por idioma"), com uma mudança
+pendente na edição de item no ar, a linha do idioma tem o texto "Nova,
+aguardando aprovação", Trocar e Desfazer, e não quebrava: em 360 px o
+Desfazer era cortado pela borda da janela; em 390 px saía do quadro do
+idioma. Na linha da capa com a capa nova, Trocar também saía.
+
+**O conserto.** `components/MidiaPorIdioma.tsx`: a linha pode quebrar
+(`flex-wrap`) e os botões ficam num grupo à direita (`ml-auto`), que desce
+junto quando não cabe. Do tablet para cima a linha segue numa só, como era.
+
+**O teste.** `tests/frontend/midiaPorIdioma.test.tsx`, _com mudança
+pendente, a linha quebra e Trocar e Desfazer ficam juntos à direita_.
+jsdom não mede tela: o pino confere as classes; falha com o componente
+antigo (provado numa cópia no scratchpad: `Expected the element to have
+class: flex-wrap`). A medida em pixels é a do roteiro de capturas, que
+apontou os botões fora do quadro antes (360 e 390 px) e nenhum depois.
+
+**O que ficou como estava (não é da frente 1).** O painel do admin não é
+feito para celular: em 360 e 390 px a barra lateral fixa ocupa a tela e a
+Fila de Aprovação fica sem largura (já era assim antes da fase 8, em todas
+as abas do admin). No Meu Estúdio, em 360 px, a aba "Mensagens" encosta na
+borda (a barra de abas não quebra nem rola).
+
 ## Retorno do cliente em 27/11/2026 (branch `fix/retorno-vin-27-11`)
 
 Cinco apontamentos do Vin depois da publicacao da frente A (99, 27/11, 18:17 a 19:14). Um commit por item.

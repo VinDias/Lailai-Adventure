@@ -122,3 +122,32 @@ describe('janela de legendas e capas por idioma', () => {
     expect(screen.getByRole('button', { name: 'Enviar capa English' })).toBeInTheDocument();
   });
 });
+
+/**
+ * Regressão (13/12/2026, conferência das telas da fase 8 em 360 e 390 px): com
+ * uma mudança pendente na edição de item no ar, a linha do idioma tem o texto
+ * "Nova, aguardando aprovação", Trocar e Desfazer. A linha não quebrava e o
+ * Desfazer saía do quadro do idioma (em 360 px, cortado pela borda da janela).
+ * jsdom não mede tela: o pino confere que a linha pode quebrar e que os botões
+ * descem juntos, à direita. A medida em pixels é feita no Chromium do
+ * Playwright (capturas da fase 8).
+ */
+describe('linha do idioma no celular', () => {
+  it('com mudança pendente, a linha quebra e Trocar e Desfazer ficam juntos à direita', () => {
+    const edicao = {
+      id: 'ep1', alvo: 'episodio', seriesId: 's1', status: 'editando', motivo: null, total: 2,
+      mudancas: { capas: { en: 'https://cdn/en-nova.jpg' }, legendas: { en: { url: 'https://cdn/en-nova.vtt' } } },
+    };
+    render(<MidiaPorIdioma alvo="episodio" id="ep1" titulo="EP1" emEdicao edicao={edicao as any} capas={{ en: 'https://cdn/en.jpg' }} onClose={() => {}} />);
+    const quadro = screen.getByTestId('midia-en');
+    for (const [rotulo, tipo] of [['Legenda', 'legenda'], ['Capa', 'capa']]) {
+      const linha = within(quadro).getByText(rotulo).parentElement!;
+      expect(linha).toHaveClass('flex-wrap');
+      const trocar = within(quadro).getByRole('button', { name: `Trocar ${tipo} English` });
+      const desfazer = within(quadro).getByRole('button', { name: `Desfazer ${tipo} English` });
+      expect(desfazer.parentElement).toBe(trocar.parentElement);
+      expect(desfazer.parentElement).toHaveClass('ml-auto');
+      expect(desfazer.parentElement!.parentElement).toBe(linha);
+    }
+  });
+});

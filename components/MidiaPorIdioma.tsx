@@ -157,8 +157,10 @@ const MidiaPorIdioma: React.FC<Props> = ({ alvo, id, titulo, semLegenda = false,
             return (
               <div key={codigo} data-testid={`midia-${codigo}`} className="rounded-2xl border border-white/10 p-4">
                 <div className="text-sm font-black mb-3">{nome}</div>
+                {/* A linha quebra quando não cabe (celular): os botões descem juntos,
+                    à direita, em vez de saírem do quadro (Desfazer cortado em 360 px). */}
                 {!semLegenda && (
-                  <div className="flex items-center gap-2 mb-3">
+                  <div data-testid={`midia-linha-legenda-${codigo}`} className="flex flex-wrap items-center gap-2 mb-3">
                     <span className="text-[11px] text-zinc-500 w-16 shrink-0">Legenda</span>
                     {legPendente ? (
                       <span data-testid={`midia-pendente-legenda-${codigo}`} className="text-xs flex-1 text-amber-400">
@@ -167,6 +169,7 @@ const MidiaPorIdioma: React.FC<Props> = ({ alvo, id, titulo, semLegenda = false,
                     ) : (
                       <span className={`text-xs flex-1 ${legenda ? 'text-emerald-400' : 'text-zinc-600'}`}>{legenda ? 'Enviada' : 'Sem legenda'}</span>
                     )}
+                    <div className="flex gap-2 ml-auto">
                     <button disabled={travado} onClick={() => escolher('legenda', codigo)} className={`${botao} bg-violet-600 text-white hover:bg-violet-500`} aria-label={`${legenda || legPendente?.url ? 'Trocar' : 'Enviar'} legenda ${nome}`}>
                       <Upload size={12} className="inline mr-1" />{ocupado === `legenda-${codigo}` ? 'Enviando...' : legenda || legPendente?.url ? 'Trocar' : 'Enviar'}
                     </button>
@@ -175,9 +178,10 @@ const MidiaPorIdioma: React.FC<Props> = ({ alvo, id, titulo, semLegenda = false,
                     ) : legenda && (
                       <button disabled={travado} onClick={() => remover('legenda', codigo)} className={`${botao} bg-rose-600/15 text-rose-400 hover:bg-rose-600 hover:text-white`} aria-label={`Remover legenda ${nome}`}><Trash2 size={12} /></button>
                     )}
+                    </div>
                   </div>
                 )}
-                <div className="flex items-center gap-2">
+                <div data-testid={`midia-linha-capa-${codigo}`} className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] text-zinc-500 w-16 shrink-0">Capa</span>
                   {capa
                     ? <div className="w-9 h-14 rounded-md overflow-hidden bg-zinc-900 shrink-0"><ImageWithFallback src={capa} className="w-full h-full object-cover" alt={`Capa ${nome}`} /></div>
@@ -192,6 +196,7 @@ const MidiaPorIdioma: React.FC<Props> = ({ alvo, id, titulo, semLegenda = false,
                   ) : (
                     <span className={`text-xs flex-1 ${capa ? 'text-emerald-400' : 'text-zinc-600'}`}>{capa ? 'Enviada' : 'Usa a original'}</span>
                   )}
+                  <div className="flex gap-2 ml-auto">
                   <button disabled={travado} onClick={() => escolher('capa', codigo)} className={`${botao} bg-violet-600 text-white hover:bg-violet-500`} aria-label={`${capa || capaPendente ? 'Trocar' : 'Enviar'} capa ${nome}`}>
                     <Upload size={12} className="inline mr-1" />{ocupado === `capa-${codigo}` ? 'Enviando...' : capa || capaPendente ? 'Trocar' : 'Enviar'}
                   </button>
@@ -200,6 +205,7 @@ const MidiaPorIdioma: React.FC<Props> = ({ alvo, id, titulo, semLegenda = false,
                   ) : capa && (
                     <button disabled={travado} onClick={() => remover('capa', codigo)} className={`${botao} bg-rose-600/15 text-rose-400 hover:bg-rose-600 hover:text-white`} aria-label={`Remover capa ${nome}`}><Trash2 size={12} /></button>
                   )}
+                  </div>
                 </div>
               </div>
             );
