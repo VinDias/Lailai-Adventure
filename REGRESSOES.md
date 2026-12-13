@@ -496,11 +496,13 @@ apareceu de novo; ele volta no dia em que os avisos passarem.
 qualquer leitura: 3 é o pronto; 4, legendas, capítulos, vídeo apagado e falha de geração não mudam
 estado; Status que não é número inteiro (null, texto) também não. Episódio publicado e com vídeo não sai do
 ar por aviso (repetido, fora de ordem ou reprocessamento): fica no ar e vai para o log, a mesma regra que o
-vídeo do autor já tinha. Publicado sem `video_url` (o admin criou já publicado e colou o id do vídeo) segue
-o aviso até o 3. No vídeo do autor, aviso que tiraria do "pronto" é conferido com o Bunny antes (pode ser
+vídeo do autor já tinha. Publicado sem `video_url` (o admin criou já publicado e colou o id do vídeo; o
+player toca pelo `bunnyVideoId`): o aviso que o tiraria do ar é conferido com o Bunny antes e só vale se o
+vídeo não estiver pronto (assim o colado durante a conversão segue o aviso até o 3, e o colado já pronto fica
+no ar). No vídeo do autor, aviso que tiraria do "pronto" é conferido com o Bunny antes (pode ser
 reenvio atrasado; o Bunny reenvia o que falhou depois de avisos mais novos): só arquivo trocado de verdade
 tira da fila; sem resposta do Bunny, segue pronto (a conferência antes de aprovar pega a troca). Aviso 32
-(vídeo apagado) de episódio publicado vai para o log de erro. A consulta manual (`/video-status`) e
+(vídeo apagado) de episódio publicado, do admin ou de autor, vai para o log de erro. A consulta manual (`/video-status`) e
 a do portal seguem com a numeração do objeto, que estava certa. O vídeo do anúncio (fase 8) nunca leu o
 número do aviso: o aviso só faz o servidor consultar o Bunny.
 
@@ -511,9 +513,13 @@ episódio criado já publicado sem `video_url`, avisos sem estado e Status invá
 conversão e vídeo de autor, aviso atrasado em vídeo de autor pronto e na fila). Os testes antigos que
 usavam 4 como pronto (`videoAutor`, `videoFilaAprovacao`, `notifications`) passaram para a numeração
 oficial. Prova: com `routes/bunnyWebhook.js` e `services/videoAutorService.js` do `b0bc409` numa cópia,
-os 6 testes novos falham, e também os 4 antigos de `videoAutor` que passaram para a numeração oficial.
+falham 15 dos 33 testes de `videoAutor` (o bloco novo e os antigos que passaram para a numeração oficial),
+13 dos 16 de `videoFilaAprovacao` e 1 dos 54 de `notifications`.
 Os da revisão: 7 mutações (guarda sem o caso sem `video_url`, guarda no ramo que publica, Status inválido
-virando 0, aviso do autor sem conferir, Bunny sem resposta regredindo, 10 e 33 mapeados) são todas pegas.
+virando 0, aviso do autor sem conferir, Bunny sem resposta regredindo, 10 e 33 mapeados) são todas pegas, e
+mais 5 da segunda revisão (publicado sem `video_url` sem conferir, Bunny sem resposta ou com erro, log do 32
+do admin e do autor). Os avisos do bloco novo saem cada lote de um IP próprio nos testes: o limite global da
+`/api` (300 pedidos por IP em 15 min) também vale nos testes, e o arquivo passou disso.
 
 **O que fica de fora.** Ordenar os avisos pelo `Timestamp` e descartar repetidos pelo `EventId`, como a
 documentação sugere: a conferência com o Bunny cobre o caso que tira da fila. O webhook responde 200

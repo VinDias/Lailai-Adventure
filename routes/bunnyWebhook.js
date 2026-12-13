@@ -104,6 +104,20 @@ function objetoPeloAviso(statusDoAviso) {
   return Number.isInteger(n) && Object.prototype.hasOwnProperty.call(OBJETO_PELO_AVISO, n) ? OBJETO_PELO_AVISO[n] : null;
 }
 
+// Estado de agora do vídeo no Bunny, na régua do episódio (null: sem resposta,
+// ou estado que não está na tabela, como o JIT, que toca).
+async function estadoDoVideoNoBunny(videoGuid) {
+  const bunnyStream = require('../utils/bunnyStream');
+  try {
+    if (!bunnyStream.isConfigured()) return null;
+    const video = await bunnyStream.getVideo(String(videoGuid));
+    return (video && BUNNY_STATUS_MAP[video.status]) || null;
+  } catch (e) {
+    logger.error(`[Bunny Webhook] Consulta ao Bunny do vídeo ${videoGuid} falhou`, e);
+    return null;
+  }
+}
+
 const verifyBunnyWebhook = require('../middlewares/verifyBunnyWebhook');
 
 router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => {
@@ -135,6 +149,9 @@ router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => 
     // segue o caminho de sempre, logo abaixo.
     const doAutor = await require('../services/videoAutorService').aplicarAvisoDoBunny(VideoGuid, objeto);
     if (doAutor) {
+      if (Number(Status) === 32 && doAutor.status === 'published') {
+        logger.error(`[Bunny Webhook] O vídeo ${VideoGuid} de um episódio de autor PUBLICADO foi apagado no Bunny. Conferir o episódio.`);
+      }
       logger.info(`[Bunny Webhook] Vídeo de autor ${VideoGuid}: ${doAutor.videoEnvio?.estado} (episódio "${doAutor.title}" segue ${doAutor.status})`);
       return res.json({ received: true });
     }
@@ -149,8 +166,22 @@ router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => 
       return res.json({ received: true });
     }
 
-    const mongoStatus = BUNNY_STATUS_MAP[objeto];
+    let mongoStatus = BUNNY_STATUS_MAP[objeto];
     const cdnHostname = process.env.BUNNY_CDN_HOSTNAME;
+
+    // Publicado SEM video_url (o admin criou já publicado e colou o id do
+    // vídeo; o player toca pelo bunnyVideoId): o aviso que o tiraria do ar é
+    // conferido com o Bunny antes, como no vídeo do autor. Vale o estado de
+    // agora do vídeo. Vídeo pronto, ou Bunny sem resposta: fica no ar.
+    if (mongoStatus !== 'published'
+      && await Episode.exists({ bunnyVideoId: VideoGuid, status: 'published', video_url: { $in: [null, ''] } })) {
+      const agora = await estadoDoVideoNoBunny(VideoGuid);
+      if (!agora || agora === 'published') {
+        logger.warn(`[Bunny Webhook] Episódio PUBLICADO com o vídeo ${VideoGuid} recebeu o aviso ${Status}; o Bunny não confirmou a mudança: segue publicado.`);
+        return res.json({ received: true });
+      }
+      mongoStatus = agora;
+    }
 
     const updateData = { status: mongoStatus };
 
@@ -162,8 +193,8 @@ router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => 
     // Episódio publicado E com vídeo (video_url) não sai do ar por aviso do
     // Bunny: aviso repetido ou fora de ordem, reprocessamento pedido no
     // painel. Fica no ar e o caso vai para o log (a mesma regra do vídeo de
-    // autor). Publicado SEM video_url (o admin criou já publicado e colou o
-    // id do vídeo) não tem o que tocar: segue o aviso até o 3 publicar.
+    // autor). Publicado SEM video_url só chega aqui com o Bunny confirmando
+    // que o vídeo não está pronto (logo acima): segue o aviso até o 3.
     const filtro = mongoStatus === 'published'
       ? { bunnyVideoId: VideoGuid }
       : { bunnyVideoId: VideoGuid, $or: [{ status: { $ne: 'published' } }, { video_url: { $in: [null, ''] } }] };

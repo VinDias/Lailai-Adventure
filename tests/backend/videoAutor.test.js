@@ -555,7 +555,19 @@ describe('numeração do aviso do Bunny: a ordem real dos avisos', () => {
     const episode = await Episode.create({ seriesId: series._id, episode_number: 1, title: 'EP ordem real', status: 'processing', bunnyVideoId: `video-ordem-${contador}`, ...extra });
     return { series, episode };
   }
-  const avisos = async (id, ordem) => { for (const s of ordem) expect((await webhook(id, s)).status).toBe(200); };
+  // Cada lote de avisos sai de um IP próprio (como os servidores do Bunny): o
+  // limite global da /api (300 pedidos por IP em 15 min) vale também aqui, e
+  // este arquivo já passa disso somando todos os testes.
+  let lote = 0;
+  const avisos = async (id, ordem) => {
+    lote += 1;
+    const ip = `10.88.${Math.floor(lote / 250)}.${(lote % 250) + 1}`;
+    for (const s of ordem) {
+      const res = await request(app).post('/api/bunny/webhook').set('x-webhook-token', SEGREDO_WEBHOOK)
+        .set('X-Forwarded-For', ip).send({ VideoGuid: id, Status: s });
+      expect(res.status).toBe(200);
+    }
+  };
 
   it('episódio do admin: 0 1 1 2 4 4 3 termina PUBLICADO, com o endereço, e o aviso de capítulo novo sai só no 3', async () => {
     const { push } = espiarAvisos();
@@ -624,6 +636,7 @@ describe('numeração do aviso do Bunny: a ordem real dos avisos', () => {
   it('episódio criado já publicado pelo admin com o id do vídeo colado (sem video_url): fica fora do ar enquanto converte, e o 3 grava o endereço e avisa', async () => {
     const { push } = espiarAvisos();
     const { episode } = await episodioDoAdmin({ status: 'published' });
+    estadoNoBunny.set(episode.bunnyVideoId, 3); // a consulta diz: convertendo
     await avisos(episode.bunnyVideoId, [0, 1, 1, 2]);
     expect((await ler(episode)).status).toBe('processing');
     await avisos(episode.bunnyVideoId, [4, 4, 3]);
@@ -637,6 +650,40 @@ describe('numeração do aviso do Bunny: a ordem real dos avisos', () => {
     await avisos(outro.bunnyVideoId, [3]);
     expect((await ler(outro)).video_url).toBe(`https://${CDN}/${outro.bunnyVideoId}/playlist.m3u8`);
     await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(2), { timeout: 2000, interval: 20 });
+  });
+
+  it('episódio publicado SEM video_url que já toca (id colado de vídeo pronto): aviso solto é conferido com o Bunny e não o tira do ar', async () => {
+    const { episode } = await episodioDoAdmin({ status: 'published' });
+    estadoNoBunny.set(episode.bunnyVideoId, 4); // a consulta diz: pronto (Finished)
+    await avisos(episode.bunnyVideoId, [0, 1, 2, 5, 6, 7, 8]);
+    expect((await ler(episode)).status).toBe('published');
+    expect(consultas).toContain(episode.bunnyVideoId);
+
+    estadoNoBunny.delete(episode.bunnyVideoId); // o Bunny não responde: na dúvida, fica no ar
+    await avisos(episode.bunnyVideoId, [1, 5]);
+    expect((await ler(episode)).status).toBe('published');
+
+    estadoNoBunny.set(episode.bunnyVideoId, 5); // a consulta diz: erro no vídeo
+    await avisos(episode.bunnyVideoId, [5]);
+    expect((await ler(episode)).status).toBe('draft');
+  });
+
+  it('aviso 32 (vídeo apagado no Bunny) de episódio publicado, do admin ou de autor, vai para o log de erro e não muda o episódio', async () => {
+    const erros = vi.spyOn(require('../../utils/logger'), 'error');
+    const doAdmin = (await episodioDoAdmin({ status: 'published', video_url: 'https://cdn.test/x/playlist.m3u8' })).episode;
+    await avisos(doAdmin.bunnyVideoId, [32]);
+    expect((await ler(doAdmin)).status).toBe('published');
+    expect(erros.mock.calls.some(([m]) => String(m).includes(doAdmin.bunnyVideoId) && String(m).includes('apagado'))).toBe(true);
+
+    const autor = await criarAutor();
+    const doAutor = (await obraDoAutor(autor, 'vcine')).episode;
+    const { videoId } = (await pedirAutorizacao(doAutor, autor.token, { tamanho: 1000, tipo: 'video/mp4' })).body;
+    await avisos(videoId, [0, 1, 2, 3]);
+    await Episode.updateOne({ _id: doAutor._id }, { $set: { status: 'published' } });
+    erros.mockClear();
+    await avisos(videoId, [32]);
+    expect((await ler(doAutor)).status).toBe('published');
+    expect(erros.mock.calls.some(([m]) => String(m).includes(videoId) && String(m).includes('apagado'))).toBe(true);
   });
 
   it('avisos que não são de estado (4, 9 a 13, 32, 33) e Status inválido (null, "", "x", 3.5) não mexem em episódio em conversão nem em vídeo de autor', async () => {
