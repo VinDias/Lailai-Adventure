@@ -6,10 +6,62 @@ const requireAdmin = require('../middlewares/requireAdmin');
 const logger = require('../utils/logger');
 const pick = require('../utils/pick');
 
-const AD_FIELDS = ['title', 'image_url', 'video_url', 'link_url', 'advertiser', 'tipo', 'isActive', 'startsAt', 'endsAt'];
+const AD_FIELDS = ['title', 'image_url', 'video_url', 'video_id', 'link_url', 'advertiser', 'tipo', 'isActive', 'startsAt', 'endsAt'];
 const TIPOS = ['terceiro', 'promocao'];
 const { parsePeriod } = require('../services/royaltyReportService');
 const { buildAdsReport } = require('../services/adsReportService');
+const anuncioVideo = require('../services/anuncioVideoService');
+
+const preenchido = (v) => typeof v === 'string' && v.trim() !== '';
+
+/** Erro com status (serviço do vídeo) vira resposta com o motivo; o resto, 500 com a mensagem genérica. */
+function responderErro(res, err, contexto, generica) {
+  if (err && err.status) {
+    return res.status(err.status).json({ error: err.message, ...(err.problemas ? { problemas: err.problemas } : {}) });
+  }
+  logger.error(`[Ads] ${contexto}`, err);
+  return res.status(500).json({ error: generica });
+}
+
+// ─── Fase 8, item 2: vídeo enviado no cadastro do anúncio ────────────────────
+// O arquivo vai do navegador direto ao Bunny Stream; aqui só a autorização, o
+// estado da conversão e o descarte do vídeo que não foi salvo. Regras (10 s,
+// 9:16, 50 MB, formatos) em shared/regrasVideoAnuncio.mjs.
+
+// POST /api/admin/ads/videos/autorizacao — { tamanho, tipo, nome, duracao?, largura?, altura? }
+router.post('/videos/autorizacao', verifyToken, requireAdmin, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const autorizacao = await anuncioVideo.autorizarEnvio({
+      tamanho: b.tamanho, tipo: typeof b.tipo === 'string' ? b.tipo : '', nome: typeof b.nome === 'string' ? b.nome : '',
+      duracao: b.duracao, largura: b.largura, altura: b.altura, adminId: req.user.id,
+    });
+    res.json(autorizacao);
+  } catch (err) {
+    responderErro(res, err, 'POST /videos/autorizacao', 'Erro ao preparar o envio do vídeo.');
+  }
+});
+
+// GET /api/admin/ads/videos/:videoId — estado da conversão (a tela pergunta enquanto converte)
+router.get('/videos/:videoId', verifyToken, requireAdmin, async (req, res) => {
+  try {
+    const doc = await anuncioVideo.consultar(req.params.videoId);
+    if (!doc) return res.status(404).json({ error: 'Vídeo não encontrado.' });
+    const urls = anuncioVideo.urlsDoVideo(doc);
+    res.json({ ...anuncioVideo.resumo(doc), video_url: urls?.video ?? null, capa_url: urls?.capa ?? null });
+  } catch (err) {
+    responderErro(res, err, 'GET /videos/:videoId', 'Erro ao consultar o vídeo.');
+  }
+});
+
+// DELETE /api/admin/ads/videos/:videoId — vídeo enviado e não salvo (o admin trocou ou fechou o cadastro)
+router.delete('/videos/:videoId', verifyToken, requireAdmin, async (req, res) => {
+  try {
+    res.json(await anuncioVideo.descartar(req.params.videoId));
+  } catch (err) {
+    responderErro(res, err, 'DELETE /videos/:videoId', 'Erro ao descartar o vídeo.');
+  }
+});
 
 // GET /api/admin/ads/relatorio?period=YYYY-MM — impressões e cliques do mês,
 // separados em anúncios de terceiros e promoção das produções da Lorflux.
@@ -24,57 +76,99 @@ router.get('/relatorio', verifyToken, requireAdmin, async (req, res) => {
   }
 });
 
-// GET /api/admin/ads — listar todos os anúncios (admin)
+// GET /api/admin/ads — listar todos os anúncios (admin), com o estado do vídeo enviado
 router.get('/', verifyToken, requireAdmin, async (req, res) => {
   try {
     const ads = await Ad.find().sort({ createdAt: -1 }).lean();
-    res.json(ads);
+    res.json(await anuncioVideo.anexarAosAnunciosDoAdmin(ads));
   } catch (err) {
     logger.error('[Ads] GET /', err);
     res.status(500).json({ error: 'Erro ao buscar anúncios.' });
   }
 });
 
-// POST /api/admin/ads — criar anúncio (admin)
+const SEM_MIDIA = 'Envie a imagem do anúncio ou um vídeo.';
+
+// POST /api/admin/ads — criar anúncio (admin). Imagem OU vídeo enviado (fase 8).
 router.post('/', verifyToken, requireAdmin, async (req, res) => {
   try {
-    const { title, image_url, video_url, link_url, advertiser, tipo, startsAt, endsAt } = req.body;
-    if (!title || !image_url) {
-      return res.status(400).json({ error: 'title e image_url são obrigatórios.' });
+    const { title, image_url, video_url, video_id, link_url, advertiser, tipo, startsAt, endsAt } = req.body;
+    if (!preenchido(title)) {
+      return res.status(400).json({ error: 'Informe o título do anúncio.' });
     }
     if (tipo !== undefined && !TIPOS.includes(tipo)) {
       return res.status(400).json({ error: "tipo deve ser 'terceiro' ou 'promocao'." });
     }
+    const comVideo = video_id !== undefined && video_id !== null && video_id !== '';
+    if (comVideo) await anuncioVideo.conferirParaSalvar(video_id);
+    if (!preenchido(image_url) && !comVideo) {
+      return res.status(400).json({ error: SEM_MIDIA });
+    }
 
-    const ad = await Ad.create({ title, image_url, video_url, link_url, advertiser, tipo, startsAt, endsAt });
-    logger.info(`[Admin] Anúncio criado: ${title}`);
+    const ad = await Ad.create({
+      title, image_url: preenchido(image_url) ? image_url : undefined,
+      // O vídeo enviado substitui o endereço antigo digitado.
+      video_url: comVideo ? undefined : video_url,
+      video_id: comVideo ? String(video_id).trim() : null,
+      link_url, advertiser, tipo, startsAt, endsAt,
+    });
+    logger.info(`[Admin] Anúncio criado: ${title}${comVideo ? ` (vídeo ${ad.video_id})` : ''}`);
     res.status(201).json(ad);
   } catch (err) {
-    logger.error('[Ads] POST /', err);
-    res.status(500).json({ error: 'Erro ao criar anúncio.' });
+    responderErro(res, err, 'POST /', 'Erro ao criar anúncio.');
   }
 });
 
-// PUT /api/admin/ads/:id — editar anúncio (admin)
+// PUT /api/admin/ads/:id — editar anúncio (admin). `video_id: null` tira o vídeo.
 router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
     if (req.body.tipo !== undefined && !TIPOS.includes(req.body.tipo)) {
       return res.status(400).json({ error: "tipo deve ser 'terceiro' ou 'promocao'." });
     }
-    const ad = await Ad.findByIdAndUpdate(req.params.id, { $set: pick(req.body, AD_FIELDS) }, { new: true, runValidators: true });
+    const atual = await Ad.findById(req.params.id).lean();
+    if (!atual) return res.status(404).json({ error: 'Anúncio não encontrado.' });
+
+    const mudancas = pick(req.body, AD_FIELDS);
+    const unset = {};
+    if ('video_id' in mudancas) {
+      const novo = mudancas.video_id === null || mudancas.video_id === '' ? null : mudancas.video_id;
+      if (novo !== null && novo !== atual.video_id) await anuncioVideo.conferirParaSalvar(novo);
+      mudancas.video_id = novo === null ? null : String(novo).trim();
+      // O vídeo enviado substitui o endereço antigo digitado.
+      if (novo !== null) { delete mudancas.video_url; unset.video_url = 1; }
+    }
+    if ('title' in mudancas && !preenchido(mudancas.title)) {
+      return res.status(400).json({ error: 'Informe o título do anúncio.' });
+    }
+    const imagemFinal = 'image_url' in mudancas ? mudancas.image_url : atual.image_url;
+    const videoFinal = 'video_id' in mudancas ? mudancas.video_id : atual.video_id;
+    if (!preenchido(imagemFinal) && !videoFinal) {
+      return res.status(400).json({ error: SEM_MIDIA });
+    }
+
+    const update = { $set: mudancas };
+    if (Object.keys(unset).length > 0) update.$unset = unset;
+    const ad = await Ad.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
     if (!ad) return res.status(404).json({ error: 'Anúncio não encontrado.' });
+
+    // O vídeo que o anúncio deixou de usar sai do Bunny.
+    if (atual.video_id && atual.video_id !== ad.video_id && !(await Ad.exists({ video_id: atual.video_id }))) {
+      await anuncioVideo.apagar(atual.video_id).catch(e => logger.error(`[Ads] Vídeo antigo ${atual.video_id} não foi apagado`, e));
+    }
     res.json(ad);
   } catch (err) {
-    logger.error('[Ads] PUT /:id', err);
-    res.status(500).json({ error: 'Erro ao atualizar anúncio.' });
+    responderErro(res, err, 'PUT /:id', 'Erro ao atualizar anúncio.');
   }
 });
 
-// DELETE /api/admin/ads/:id — remover anúncio (admin)
+// DELETE /api/admin/ads/:id — remover anúncio (admin); o vídeo enviado sai junto
 router.delete('/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
     const ad = await Ad.findByIdAndDelete(req.params.id);
     if (!ad) return res.status(404).json({ error: 'Anúncio não encontrado.' });
+    if (ad.video_id && !(await Ad.exists({ video_id: ad.video_id }))) {
+      await anuncioVideo.apagar(ad.video_id).catch(e => logger.error(`[Ads] Vídeo ${ad.video_id} do anúncio removido não foi apagado`, e));
+    }
     res.json({ success: true });
   } catch (err) {
     logger.error('[Ads] DELETE /:id', err);

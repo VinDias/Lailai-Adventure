@@ -1,7 +1,8 @@
 
 import API_URL from '../config/api';
 import { getAnonymousId } from '../utils/anonymousId';
-import { escolherAnuncio } from '../utils/escolherAnuncio';
+import { escolherAnuncio, cabeNoLugar } from '../utils/escolherAnuncio';
+import type { LugarDoAnuncio } from '../utils/escolherAnuncio';
 import { estaNoAppAndroid } from '../utils/appAndroid';
 
 /** Edição de um episódio publicado, sem os painéis (services/revisaoEpisodioService.js `resumo`). */
@@ -31,6 +32,20 @@ export interface EstadoVideoEpisodio {
   videoId: string | null;
   atualizadoEm: string | null;
   pronto: boolean;
+}
+
+/** Vídeo do anúncio enviado no cadastro (services/anuncioVideoService.js `resumo`). */
+export interface EstadoVideoAnuncio {
+  videoId: string;
+  estado: 'enviando' | 'processando' | 'pronto' | 'recusado' | 'erro';
+  motivo: string | null;
+  duracao: number | null;
+  largura: number | null;
+  altura: number | null;
+  pronto: boolean;
+  /** Prévia assinada, quando pronto. */
+  video_url?: string | null;
+  capa_url?: string | null;
 }
 
 /** Autorização de curta duração para o envio TUS direto ao Bunny Stream. */
@@ -570,11 +585,15 @@ class ApiService {
     URL.revokeObjectURL(url);
   }
 
-  async getRandomAd() {
+  /**
+   * Um anúncio próprio para o lugar: o banner do feed só recebe anúncio com
+   * imagem (nunca toca vídeo); a tela cheia recebe imagem ou vídeo (fase 8).
+   */
+  async getRandomAd(lugar: LugarDoAnuncio) {
     try {
       const ads = await this.request<any[]>('/content/ads');
       // Terceiros primeiro, promoção da Lorflux depois (Fase 7 B3).
-      return escolherAnuncio(ads);
+      return escolherAnuncio((Array.isArray(ads) ? ads : []).filter(a => cabeNoLugar(a, lugar)));
     } catch (e) {
       // empty state
     }
@@ -771,12 +790,30 @@ class ApiService {
     return this.request<any[]>('/admin/ads');
   }
 
-  async createAd(data: { title: string; image_url: string; tipo?: 'terceiro' | 'promocao'; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
+  // Fase 8: o anúncio tem imagem OU vídeo enviado (`video_id`, de
+  // autorizarEnvioVideoAnuncio). `video_id: null` tira o vídeo do anúncio.
+  async createAd(data: { title: string; image_url?: string; video_id?: string | null; video_url?: string; tipo?: 'terceiro' | 'promocao'; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
     return this.request<any>('/admin/ads', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateAd(id: string, data: Partial<{ title: string; image_url: string; tipo: 'terceiro' | 'promocao'; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
+  async updateAd(id: string, data: Partial<{ title: string; image_url: string; video_id: string | null; video_url: string; tipo: 'terceiro' | 'promocao'; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
     return this.request<any>(`/admin/ads/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+  }
+
+  // ─── Fase 8, item 2: vídeo do anúncio enviado no cadastro ─────────────────
+  // routes/ads.js. O arquivo vai do navegador direto ao Bunny Stream
+  // (utils/envioVideoTus.ts, o mesmo do vídeo do episódio); aqui só a
+  // autorização, o estado da conversão e o descarte do vídeo não salvo.
+  async autorizarEnvioVideoAnuncio(dados: { tamanho: number; tipo: string; nome: string; duracao?: number | null; largura?: number | null; altura?: number | null }) {
+    return this.request<AutorizacaoEnvioVideo>('/admin/ads/videos/autorizacao', { method: 'POST', body: JSON.stringify(dados) });
+  }
+
+  async getEstadoVideoAnuncio(videoId: string) {
+    return this.request<EstadoVideoAnuncio>(`/admin/ads/videos/${encodeURIComponent(videoId)}`);
+  }
+
+  async descartarVideoAnuncio(videoId: string) {
+    return this.request<{ descartado: boolean }>(`/admin/ads/videos/${encodeURIComponent(videoId)}`, { method: 'DELETE' });
   }
 
   async deleteAd(id: string) {

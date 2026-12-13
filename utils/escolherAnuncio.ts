@@ -11,3 +11,26 @@ export function escolherAnuncio<T extends { tipo?: string }>(ads: T[], sorteio: 
   const grupo = terceiros.length > 0 ? terceiros : ads;
   return grupo[Math.floor(sorteio() * grupo.length)] ?? null;
 }
+
+/**
+ * Onde o anúncio aparece: o banner horizontal dos feeds (components/Ads.tsx)
+ * ou o anúncio de tela cheia, pulável, antes do episódio e da leitura
+ * (components/AdComponent.tsx).
+ */
+export type LugarDoAnuncio = 'banner' | 'tela_cheia';
+
+/**
+ * Fase 8, item 2: o banner do feed NUNCA toca vídeo, então só entra anúncio
+ * com imagem (desde a fase 8 o anúncio com vídeo pode não ter imagem). A tela
+ * cheia toca o vídeo ou mostra a imagem; o servidor já tirou da lista o
+ * anúncio sem nenhum dos dois (services/anuncioVideoService.js).
+ *
+ * Se o cliente aprovar o adicional dos formatos (banner x tela cheia, opções
+ * enviadas em 13/12/2026), o filtro pelo formato escolhido no cadastro entra
+ * aqui.
+ */
+export function cabeNoLugar(ad: { image_url?: string | null; video_url?: string | null } | null | undefined, lugar: LugarDoAnuncio): boolean {
+  if (!ad) return false;
+  if (lugar === 'banner') return Boolean(ad.image_url);
+  return Boolean(ad.image_url || ad.video_url);
+}

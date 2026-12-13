@@ -54,14 +54,31 @@ async function createVideo(title) {
   return String(body.guid);
 }
 
-/** Estado do vídeo no Bunny: { status } (0 a 6), ou null se não existe. */
+/**
+ * O vídeo no Bunny, ou null se não existe. `status` é a numeração do OBJETO do
+ * vídeo (0 criado, 1 enviado, 2 processando, 3 convertendo, 4 pronto, 5 erro,
+ * 6 envio falhou, 7 e 8 preparo JIT), que NÃO é a do webhook (lá 3 é pronto
+ * e 4 é "uma resolução pronta"). Os demais campos são os que o vídeo do
+ * anúncio confere depois da conversão (fase 8): duração em segundos inteiros,
+ * largura e altura do arquivo original, rotação gravada no arquivo,
+ * resoluções já convertidas, se há MP4 de reserva e o nome da capa.
+ */
 async function getVideo(videoId) {
   if (clienteDeTeste) return clienteDeTeste.getVideo(videoId);
   const res = await chamar(`/videos/${encodeURIComponent(videoId)}`, { method: 'GET' });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Bunny Stream respondeu ${res.status} ao consultar o vídeo`);
   const body = await res.json();
-  return { status: body.status };
+  return {
+    status: body.status,
+    length: body.length,
+    width: body.width,
+    height: body.height,
+    rotation: body.rotation ?? null,
+    availableResolutions: body.availableResolutions ?? '',
+    hasMP4Fallback: body.hasMP4Fallback === true,
+    thumbnailFileName: body.thumbnailFileName ?? null,
+  };
 }
 
 /** Apaga o vídeo da biblioteca. 404 conta como apagado. */

@@ -101,6 +101,27 @@ Os 12 foram aprovados.
 | `6615c15` | 2026-03-12 | fix: use _id for Series (MongoDB) and deduplicate Stripe customers | `tests/backend/paymentCheckout.test.js` | coberto-novo | medio |
 | `2f30192` | 2026-03-12 | fix: optional chaining on req.cookies in verifyToken to prevent 500 on payment routes | `tests/backend/paymentCheckout.test.js` | coberto-novo | alto |
 
+## 13/12/2026: o cadastro do anúncio que escondia o motivo da recusa (garantia A5, fase 8)
+
+**Não voltou: nunca tinha sido consertado.** O `handleSaveAd` do
+`AdminDashboard` caía num `catch` sem variável e mostrava sempre "Erro ao
+salvar anúncio.", com o servidor dizendo o porquê (`{ error }` do 400). É a
+hipótese dos "links" do retorno de 11/12 (plano da fase 8, garantia A5). O
+conserto veio junto com o vídeo do anúncio (branch `feat/fase8-video-anuncio`),
+porque ali o servidor passa a recusar por mais motivos (vídeo de 12 s,
+horizontal, conversão que falhou).
+
+**O conserto.** O erro aparece como "Erro ao salvar anúncio: <motivo do
+servidor>". `routes/ads.js` responde com o motivo (título vazio, sem imagem e
+sem vídeo, vídeo recusado).
+
+**O teste.** `tests/frontend/videoAnuncio.test.tsx`, _o servidor recusa: o
+motivo aparece_. Provado numa cópia no scratchpad com o `catch` antigo de
+volta: falha. As outras regras do vídeo do anúncio (50 MB, formato, 10 s,
+9:16, rotação, falha na conversão, banner sem vídeo, anúncio sem vídeo igual,
+teto de 720x1280, aviso fora de ordem) passaram pela mesma prova, 18 defeitos
+reintroduzidos, 18 testes falhando.
+
 ## Retorno do cliente em 27/11/2026 (branch `fix/retorno-vin-27-11`)
 
 Cinco apontamentos do Vin depois da publicacao da frente A (99, 27/11, 18:17 a 19:14). Um commit por item.

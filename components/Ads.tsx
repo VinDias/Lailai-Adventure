@@ -17,7 +17,8 @@ const Ads: React.FC = () => {
   useEffect(() => {
     Promise.all([
       api.getPublicSettings(),
-      api.getRandomAd()
+      // O banner do feed nunca toca vídeo: só recebe anúncio com imagem (fase 8).
+      api.getRandomAd('banner')
     ]).then(([settings, ad]) => {
       if (settings.adsense_client_id) setAdClient(settings.adsense_client_id);
       if (settings.adsense_slot_id) setAdSlot(settings.adsense_slot_id);
