@@ -70,8 +70,19 @@ const videoUpload = multer({
   }
 });
 
-// Status codes de encoding do Bunny.net
-// 0 = Created, 1 = Uploaded, 2 = Processing, 3 = Transcoding, 4 = Finished, 5 = Error, 6 = UploadFailed
+// O Bunny Stream tem DUAS numerações de estado (documentação oficial, conferida em 13/12/2026):
+// - a do OBJETO do vídeo, que vem na consulta (GET .../videos/{id}, campo `status`, VideoModelStatus,
+//   https://bunny.net/docs/reference/video_getvideo): 0 Created, 1 Uploaded, 2 Processing,
+//   3 Transcoding, 4 Finished, 5 Error, 6 UploadFailed, 7 JitSegmenting, 8 JitPlaylistsCreated;
+// - a do AVISO (webhook, campo `Status`, https://bunny.net/docs/stream-webhook): 0 Queued,
+//   1 Processing, 2 Encoding, 3 Finished, 4 Resolution finished (UMA resolução pronta, um aviso por
+//   resolução, antes do 3), 5 Failed, 6 PresignedUploadStarted, 7 PresignedUploadFinished,
+//   8 PresignedUploadFailed, 9 a 13 legendas, título, capítulos e momentos gerados, 32 VideoDeleted,
+//   33 SmartGenerationFailed. Os avisos podem chegar fora de ordem e repetidos.
+// Até 13/12/2026 o aviso era lido com a numeração do objeto: o 4 de uma resolução publicava o
+// episódio e o 3 (Finished), que chega depois, o devolvia para "processing" (REGRESSOES.md).
+
+// Estado do episódio do admin pelo estado do OBJETO do vídeo (consulta manual em /video-status).
 const BUNNY_STATUS_MAP = {
   0: 'draft',
   1: 'processing',
@@ -81,6 +92,31 @@ const BUNNY_STATUS_MAP = {
   5: 'draft',
   6: 'draft'
 };
+
+// O aviso traduzido para o estado equivalente do OBJETO, a única numeração que o resto do código
+// lê. O que não está aqui não muda estado nenhum: 4 (uma resolução pronta; o vídeo só está
+// completo no 3), legendas, capítulos e momentos gerados, vídeo apagado, falha de geração.
+const OBJETO_PELO_AVISO = { 0: 1, 1: 2, 2: 3, 3: 4, 5: 5, 6: 0, 7: 1, 8: 6 };
+
+function objetoPeloAviso(statusDoAviso) {
+  // Só número inteiro (ou texto só com dígitos): null, '' e false não viram 0 (Queued).
+  const n = typeof statusDoAviso === 'string' && /^\d+$/.test(statusDoAviso.trim()) ? Number(statusDoAviso) : statusDoAviso;
+  return Number.isInteger(n) && Object.prototype.hasOwnProperty.call(OBJETO_PELO_AVISO, n) ? OBJETO_PELO_AVISO[n] : null;
+}
+
+// Estado de agora do vídeo no Bunny, na régua do episódio (null: sem resposta,
+// ou estado que não está na tabela, como o JIT, que toca).
+async function estadoDoVideoNoBunny(videoGuid) {
+  const bunnyStream = require('../utils/bunnyStream');
+  try {
+    if (!bunnyStream.isConfigured()) return null;
+    const video = await bunnyStream.getVideo(String(videoGuid));
+    return (video && BUNNY_STATUS_MAP[video.status]) || null;
+  } catch (e) {
+    logger.error(`[Bunny Webhook] Consulta ao Bunny do vídeo ${videoGuid} falhou`, e);
+    return null;
+  }
+}
 
 const verifyBunnyWebhook = require('../middlewares/verifyBunnyWebhook');
 
@@ -103,40 +139,73 @@ router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => 
       return res.json({ received: true });
     }
 
+    // O aviso na numeração do objeto (null: aviso que não muda estado).
+    const objeto = objetoPeloAviso(Status);
+
     // Frente A, item 9 (risco R9): vídeo enviado pelo AUTOR no portal. O
     // estado do Bunny só atualiza o estado do vídeo; o episódio NÃO muda de
     // status, não é publicado e nenhum aviso de capítulo novo sai. Quem
     // publica episódio de autor é a aprovação na fila. O vídeo do admin
     // segue o caminho de sempre, logo abaixo.
-    const doAutor = await require('../services/videoAutorService').aplicarStatusDoBunny(VideoGuid, Status);
+    const doAutor = await require('../services/videoAutorService').aplicarAvisoDoBunny(VideoGuid, objeto);
     if (doAutor) {
+      if (Number(Status) === 32 && doAutor.status === 'published') {
+        logger.error(`[Bunny Webhook] O vídeo ${VideoGuid} de um episódio de autor PUBLICADO foi apagado no Bunny. Conferir o episódio.`);
+      }
       logger.info(`[Bunny Webhook] Vídeo de autor ${VideoGuid}: ${doAutor.videoEnvio?.estado} (episódio "${doAutor.title}" segue ${doAutor.status})`);
       return res.json({ received: true });
     }
 
-    const mongoStatus = BUNNY_STATUS_MAP[Status] || 'draft';
+    if (objeto === null) {
+      // 32 = vídeo apagado no Bunny: episódio publicado com ele não toca mais.
+      if (Number(Status) === 32 && await Episode.exists({ bunnyVideoId: VideoGuid, status: 'published' })) {
+        logger.error(`[Bunny Webhook] O vídeo ${VideoGuid} de um episódio PUBLICADO foi apagado no Bunny. Conferir o episódio.`);
+      } else {
+        logger.info(`[Bunny Webhook] Aviso ${Status} do vídeo ${VideoGuid}: não muda o estado do episódio.`);
+      }
+      return res.json({ received: true });
+    }
+
+    let mongoStatus = BUNNY_STATUS_MAP[objeto];
     const cdnHostname = process.env.BUNNY_CDN_HOSTNAME;
-    const libraryId = process.env.BUNNY_LIBRARY_ID;
+
+    // Publicado SEM video_url (o admin criou já publicado e colou o id do
+    // vídeo; o player toca pelo bunnyVideoId): o aviso que o tiraria do ar é
+    // conferido com o Bunny antes, como no vídeo do autor. Vale o estado de
+    // agora do vídeo. Vídeo pronto, ou Bunny sem resposta: fica no ar.
+    if (mongoStatus !== 'published'
+      && await Episode.exists({ bunnyVideoId: VideoGuid, status: 'published', video_url: { $in: [null, ''] } })) {
+      const agora = await estadoDoVideoNoBunny(VideoGuid);
+      if (!agora || agora === 'published') {
+        logger.warn(`[Bunny Webhook] Episódio PUBLICADO com o vídeo ${VideoGuid} recebeu o aviso ${Status}; o Bunny não confirmou a mudança: segue publicado.`);
+        return res.json({ received: true });
+      }
+      mongoStatus = agora;
+    }
 
     const updateData = { status: mongoStatus };
 
-    if (Status === 4 && cdnHostname) {
+    if (mongoStatus === 'published' && cdnHostname) {
       // Monta a URL HLS padrão do Bunny Stream
       updateData.video_url = `https://${cdnHostname}/${VideoGuid}/playlist.m3u8`;
     }
 
-    const episode = await Episode.findOneAndUpdate(
-      { bunnyVideoId: VideoGuid },
-      { $set: updateData },
-      { new: true }
-    );
+    // Episódio publicado E com vídeo (video_url) não sai do ar por aviso do
+    // Bunny: aviso repetido ou fora de ordem, reprocessamento pedido no
+    // painel. Fica no ar e o caso vai para o log (a mesma regra do vídeo de
+    // autor). Publicado SEM video_url só chega aqui com o Bunny confirmando
+    // que o vídeo não está pronto (logo acima): segue o aviso até o 3.
+    const filtro = mongoStatus === 'published'
+      ? { bunnyVideoId: VideoGuid }
+      : { bunnyVideoId: VideoGuid, $or: [{ status: { $ne: 'published' } }, { video_url: { $in: [null, ''] } }] };
+    const episode = await Episode.findOneAndUpdate(filtro, { $set: updateData }, { new: true });
 
     if (episode) {
       logger.info(`[Bunny Webhook] Episódio "${episode.title}" atualizado para status: ${mongoStatus}`);
 
-      // Bunny terminou o encoding (Status 4) e o episódio ficou publicado →
-      // dispara o push de capítulo novo. Fire-and-forget: o webhook nunca
-      // espera o envio terminar.
+      // Bunny terminou a conversão (aviso 3, Finished) e o episódio ficou
+      // publicado → dispara o push de capítulo novo. Fire-and-forget: o
+      // webhook nunca espera o envio terminar.
       if (mongoStatus === 'published') {
         require('../services/notificationService')
           .notifyEpisodePublished(episode._id)
@@ -145,6 +214,8 @@ router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => 
         // 5º dos 6 pontos de disparo do push (Task 5, ledger).
         require('../services/recommendationService').dispararRecalculo(episode.seriesId, 'capitulo_publicado');
       }
+    } else if (await Episode.exists({ bunnyVideoId: VideoGuid, status: 'published' })) {
+      logger.error(`[Bunny Webhook] Episódio PUBLICADO com o vídeo ${VideoGuid} recebeu o aviso ${Status}: segue publicado. Conferir o vídeo no ar.`);
     } else {
       logger.warn(`[Bunny Webhook] Nenhum episódio encontrado com bunnyVideoId: ${VideoGuid}`);
     }

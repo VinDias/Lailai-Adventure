@@ -243,7 +243,7 @@ describe('envio do vídeo no cadastro (VideoDoAnuncio)', () => {
     vi.mocked(api.getEstadoVideoAnuncio).mockResolvedValue({ videoId: 'vid-anuncio-1', estado: 'pronto', motivo: null, duracao: 10, largura: 1080, altura: 1920, pronto: true, video_url: 'https://cdn.test/vid-anuncio-1/play_720p.mp4?token=t&expires=1', capa_url: null });
     expect(await screen.findByTestId('anuncio-video-pronto')).toHaveTextContent('Vídeo pronto: 10 s, original 1080x1920.');
     expect(api.getEstadoVideoAnuncio).toHaveBeenCalledWith('vid-anuncio-1');
-    expect(screen.getByTestId('anuncio-video')).toHaveAttribute('src', 'https://cdn.test/vid-anuncio-1/play_720p.mp4?token=t&expires=1');
+    await waitFor(() => expect(screen.getByTestId('anuncio-video')).toHaveAttribute('src', 'https://cdn.test/vid-anuncio-1/play_720p.mp4?token=t&expires=1'));
     expect(api.descartarVideoAnuncio).not.toHaveBeenCalled();
   });
 
@@ -401,7 +401,8 @@ describe('anúncio de tela cheia (AdComponent)', () => {
     vi.mocked(api.getRandomAd).mockResolvedValue({ _id: 'a2', title: 'Com vídeo', image_url: 'https://x.test/capa.png', video_url: 'https://cdn.test/v/play_720p.mp4?token=t&expires=1&token_path=%2Fv%2F' } as any);
     render(<AdComponent onFinish={vi.fn()} />);
     const video = await screen.findByTestId('anuncio-video');
-    expect(video).toHaveAttribute('src', 'https://cdn.test/v/play_720p.mp4?token=t&expires=1&token_path=%2Fv%2F');
+    // O src entra num efeito do player, logo depois de o <video> aparecer.
+    await waitFor(() => expect(video).toHaveAttribute('src', 'https://cdn.test/v/play_720p.mp4?token=t&expires=1&token_path=%2Fv%2F'));
     expect(video).toHaveAttribute('poster', 'https://x.test/capa.png');
     expect((video as HTMLVideoElement).muted).toBe(true);
     expect(MockHls).not.toHaveBeenCalled();
@@ -411,7 +412,8 @@ describe('anúncio de tela cheia (AdComponent)', () => {
     for (const [i, src] of ['https://x.test/antigo.mp4', 'https://x.test/antigo.webm'].entries()) {
       vi.mocked(api.getRandomAd).mockResolvedValue({ _id: `old-${i}`, title: 'Antigo', image_url: 'https://x.test/a.png', video_url: src } as any);
       const { unmount } = render(<AdComponent onFinish={vi.fn()} />);
-      expect(await screen.findByTestId('anuncio-video')).toHaveAttribute('src', src);
+      // O src entra num efeito do player, logo depois de o <video> aparecer.
+      await waitFor(() => expect(screen.getByTestId('anuncio-video')).toHaveAttribute('src', src));
       unmount();
     }
     expect(MockHls).not.toHaveBeenCalled();

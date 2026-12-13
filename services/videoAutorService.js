@@ -65,8 +65,10 @@ const TIPOS_DE_ARQUIVO = ['video/mp4', 'video/quicktime', 'video/x-matroska', 'v
 // em tempos enquanto o vídeo processa).
 const INTERVALO_DE_CONSULTA_MS = 5000;
 
-// Estados do Bunny Stream: 0 criado, 1 enviado, 2 processando, 3 convertendo,
-// 4 pronto, 5 erro, 6 envio falhou.
+// Estados do OBJETO do vídeo no Bunny Stream (a consulta, VideoModelStatus): 0 criado,
+// 1 enviado, 2 processando, 3 convertendo, 4 pronto, 5 erro, 6 envio falhou. O AVISO do
+// webhook tem outra numeração (3 é o pronto, 4 é uma resolução só): routes/bunnyWebhook.js
+// traduz o aviso para esta antes de chamar `aplicarStatusDoBunny`.
 const ESTADO_POR_STATUS = { 0: 'enviando', 1: 'processando', 2: 'processando', 3: 'processando', 4: 'pronto', 5: 'erro', 6: 'erro' };
 
 function erro(status, mensagem) {
@@ -228,7 +230,8 @@ async function autorizarEnvio({ episode, series, tamanho, tipo, renovar = false 
 }
 
 /**
- * Um estado do Bunny para o vídeo `videoGuid`. Se o vídeo é de AUTOR, grava
+ * Um estado do Bunny (numeração do OBJETO do vídeo; null ou desconhecido: só
+ * diz se o vídeo é de autor, sem mudar nada) para o vídeo `videoGuid`. Se o vídeo é de AUTOR, grava
  * só o estado do vídeo (e o endereço, quando pronto) e devolve o episódio:
  * quem chamou NÃO publica nem avisa ninguém. Se não é de autor, devolve null
  * e quem chamou segue o caminho de sempre (o do admin).
@@ -262,6 +265,34 @@ async function aplicarStatusDoBunny(videoGuid, statusDoBunny) {
 }
 
 /**
+ * O AVISO do webhook, já traduzido para a numeração do objeto (`objeto`; null:
+ * aviso que não muda estado). Avisos podem chegar fora de ordem e repetidos
+ * (o Bunny reenvia o que falhou, inclusive depois de um aviso mais novo). Um
+ * aviso que tiraria do "pronto" um vídeo pronto é conferido com o Bunny antes:
+ * vale o estado de agora do vídeo (arquivo trocado de verdade continua tirando
+ * o episódio da fila). Sem resposta do Bunny, o vídeo segue pronto, e a
+ * conferência antes de aprovar (`conferirAntesDeAprovar`) pega a troca.
+ */
+async function aplicarAvisoDoBunny(videoGuid, objeto) {
+  const estado = ESTADO_POR_STATUS[objeto];
+  if (videoGuid && estado && estado !== 'pronto') {
+    const filtro = { bunnyVideoId: String(videoGuid), 'videoEnvio.videoId': String(videoGuid) };
+    const atual = await Episode.findOne(filtro).select('videoEnvio').lean();
+    if (atual && atual.videoEnvio && atual.videoEnvio.estado === 'pronto') {
+      let video = null;
+      try {
+        video = bunnyStream.isConfigured() ? await bunnyStream.getVideo(String(videoGuid)) : null;
+      } catch (e) {
+        logger.error(`[VideoAutor] Aviso fora de ordem do vídeo ${videoGuid}: consulta ao Bunny falhou; o vídeo segue pronto`, e);
+      }
+      if (!video || ESTADO_POR_STATUS[video.status] === undefined) return Episode.findOne(filtro);
+      return aplicarStatusDoBunny(videoGuid, video.status);
+    }
+  }
+  return aplicarStatusDoBunny(videoGuid, objeto);
+}
+
+/**
  * Estado do vídeo para o portal. Enquanto o vídeo não chegou a um estado
  * final, confere com o Bunny (o aviso de vídeo pronto não depende só do
  * webhook, que pode se perder), no máximo uma vez a cada poucos segundos.
@@ -287,6 +318,7 @@ async function consultarEstado(episode) {
 module.exports = {
   autorizarEnvio,
   aplicarStatusDoBunny,
+  aplicarAvisoDoBunny,
   consultarEstado,
   resumo,
   temVideoPronto,

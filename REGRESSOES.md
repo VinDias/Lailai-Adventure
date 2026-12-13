@@ -467,6 +467,64 @@ be +0` na config, `[ 'limite-tamanho', 'limite-paineis' ]` no envio de 60 MB,
 Os testes antigos que fixavam os 20 MB como padrao passaram a ligar o limite
 de forma explicita (Setting ou opcao) e cobrem o caso "limite ligado".
 
+## 13/12/2026: o aviso do Bunny lido com a numeração errada (episódio publicado voltava para "processing")
+
+**O que acontecia.** O Bunny Stream tem duas numerações de estado. A do OBJETO do vídeo, que vem na
+consulta (`GET .../videos/{id}`, VideoModelStatus, https://bunny.net/docs/reference/video_getvideo):
+0 Created, 1 Uploaded, 2 Processing, 3 Transcoding, 4 Finished, 5 Error, 6 UploadFailed, 7 e 8 JIT. E a
+do AVISO (webhook, https://bunny.net/docs/stream-webhook): 0 Queued, 1 Processing, 2 Encoding,
+3 Finished, 4 Resolution finished (uma resolução só, um aviso por resolução, antes do 3), 5 Failed,
+6 a 8 envio pré-assinado, 9 a 13 legendas e IA, 32 vídeo apagado, 33 falha de geração. O webhook
+(`routes/bunnyWebhook.js`) e o vídeo do autor (`videoAutorService.aplicarStatusDoBunny`) liam o aviso
+com a numeração do objeto: o 4 da primeira resolução publicava o episódio (e mandava o aviso de
+capítulo novo), e o 3 (Finished), que chega depois, o devolvia para "processing", fora do catálogo.
+Qualquer aviso fora da tabela (legenda gerada, vídeo apagado) virava "draft". No vídeo do autor, o 6
+(início do envio pelo navegador) marcava "erro" e o 3 tirava da fila o episódio já enviado.
+
+**Aconteceu na produção.** Logs de 19 a 21/03/2026: 15 vídeos, a ordem real foi 0 1 1 2 4 4 3 (dez
+vídeos terminaram com o 3, ou seja, em "processing"), 0 1 1 2 4 3 4 (dois) e 6 0 7 1 1 2 4 4 3 (envio
+pelo navegador). No mesmo dia 19/03 o `ddf3de5` pôs a consulta automática no painel do admin
+("resolve vídeos presos em processing pós-webhook"), que publicava pela numeração certa do objeto:
+o sintoma sumiu e a causa ficou. Por que nenhum teste pegou: os testes foram escritos com a mesma
+leitura errada (aviso 4 = pronto) e nenhum usava a ordem que o Bunny manda de verdade.
+
+**Hoje (13/12/2026, leitura na produção):** nenhum episódio preso em "processing". Desde a autenticação
+do webhook (`7983058`, 23/05) o log da produção não tem aviso do Bunny aceito, por isso o defeito não
+apareceu de novo; ele volta no dia em que os avisos passarem.
+
+**Conserto.** O aviso é traduzido para o estado equivalente do objeto (`OBJETO_PELO_AVISO`) antes de
+qualquer leitura: 3 é o pronto; 4, legendas, capítulos, vídeo apagado e falha de geração não mudam
+estado; Status que não é número inteiro (null, texto) também não. Episódio publicado e com vídeo não sai do
+ar por aviso (repetido, fora de ordem ou reprocessamento): fica no ar e vai para o log, a mesma regra que o
+vídeo do autor já tinha. Publicado sem `video_url` (o admin criou já publicado e colou o id do vídeo; o
+player toca pelo `bunnyVideoId`): o aviso que o tiraria do ar é conferido com o Bunny antes e só vale se o
+vídeo não estiver pronto (assim o colado durante a conversão segue o aviso até o 3, e o colado já pronto fica
+no ar). No vídeo do autor, aviso que tiraria do "pronto" é conferido com o Bunny antes (pode ser
+reenvio atrasado; o Bunny reenvia o que falhou depois de avisos mais novos): só arquivo trocado de verdade
+tira da fila; sem resposta do Bunny, segue pronto (a conferência antes de aprovar pega a troca). Aviso 32
+(vídeo apagado) de episódio publicado, do admin ou de autor, vai para o log de erro. A consulta manual (`/video-status`) e
+a do portal seguem com a numeração do objeto, que estava certa. O vídeo do anúncio (fase 8) nunca leu o
+número do aviso: o aviso só faz o servidor consultar o Bunny.
+
+**Testes.** `tests/backend/videoAutor.test.js`, bloco "numeração do aviso do Bunny: a ordem real dos
+avisos" (as três ordens dos logs, episódio publicado que recebe aviso atrasado, falha antes de
+publicar, vídeo do autor do 6 ao 3 e o 4 fora de ordem com o episódio na fila; e, da revisão separada:
+episódio criado já publicado sem `video_url`, avisos sem estado e Status inválido contra episódio em
+conversão e vídeo de autor, aviso atrasado em vídeo de autor pronto e na fila). Os testes antigos que
+usavam 4 como pronto (`videoAutor`, `videoFilaAprovacao`, `notifications`) passaram para a numeração
+oficial. Prova: com `routes/bunnyWebhook.js` e `services/videoAutorService.js` do `b0bc409` numa cópia,
+falham 15 dos 33 testes de `videoAutor` (o bloco novo e os antigos que passaram para a numeração oficial),
+13 dos 16 de `videoFilaAprovacao` e 1 dos 54 de `notifications`.
+Os da revisão: 7 mutações (guarda sem o caso sem `video_url`, guarda no ramo que publica, Status inválido
+virando 0, aviso do autor sem conferir, Bunny sem resposta regredindo, 10 e 33 mapeados) são todas pegas, e
+mais 5 da segunda revisão (publicado sem `video_url` sem conferir, Bunny sem resposta ou com erro, log do 32
+do admin e do autor). Os avisos do bloco novo saem cada lote de um IP próprio nos testes: o limite global da
+`/api` (300 pedidos por IP em 15 min) também vale nos testes, e o arquivo passou disso.
+
+**O que fica de fora.** Ordenar os avisos pelo `Timestamp` e descartar repetidos pelo `EventId`, como a
+documentação sugere: a conferência com o Bunny cobre o caso que tira da fila. O webhook responde 200
+mesmo quando o banco falha (o Bunny só reenvia 5xx); o painel do admin consulta o Bunny de novo.
+
 ## 27/11/2026: botoes pequenos demais para o dedo na grade de paineis (celular)
 
 **Nao voltou: apareceu agora**, no primeiro teste da grade (frente A, item 6)
@@ -762,7 +820,7 @@ cobrança, autenticação, navegação ou cabeçalho de segurança.
 - `0def96c` 2026-03-20 — fix: elimina stutter causado por preload concorrente e sync excessivo
 - `7740194` 2026-03-20 — fix: passa audioTrack1Url/2 ao player + player completo reescrito
 - `4ff0900` 2026-03-20 — fix: corrige áudio separado bloqueado por autoplay policy
-- `ddf3de5` 2026-03-19 — fix: verificação automática de status de vídeo no Bunny
+- `ddf3de5` 2026-03-19 — fix: verificação automática de status de vídeo no Bunny (**contornava o sintoma**: a causa, o aviso do Bunny lido com a numeração do objeto, foi consertada em 13/12/2026; ver "o aviso do Bunny lido com a numeração errada")
 - `294ce40` 2026-03-19 — fix: redesign VerticalPlayer com controles padrão completos
 - `b32a0e5` 2026-03-19 — fix: corrige crash ao abrir vídeo (ep.id undefined) e passa bunnyVideoId ao player
 - `67d4a6f` 2026-03-07 — fix: connect frontend to real API, fix HLS player and WebtoonReader panels
