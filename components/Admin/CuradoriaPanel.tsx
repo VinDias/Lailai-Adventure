@@ -216,7 +216,7 @@ const CuradoriaPanel: React.FC<CuradoriaPanelProps> = ({ onChange, onAbrirCanais
           // mostrá-los ali seria inventar "0 sem consumo".
           const temContagemViva = aba === 'abertos';
           return (
-            <div key={c.casoId} data-testid="caso-card" className={`bg-[var(--card-bg)] border rounded-3xl p-6 flex gap-6 ${grave ? 'border-rose-500/60' : 'border-[var(--border-color)]'}`}>
+            <div key={c.casoId} data-testid="caso-card" className={`bg-[var(--card-bg)] border rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row gap-4 sm:gap-6 ${grave ? 'border-rose-500/60' : 'border-[var(--border-color)]'}`}>
               <div className="w-20 h-28 bg-black rounded-2xl overflow-hidden shrink-0">
                 <ImageWithFallback src={c.obra?.cover_image ?? undefined} className="w-full h-full object-cover" alt={c.obra?.title ?? 'Obra removida'} />
               </div>
@@ -306,8 +306,8 @@ const CuradoriaPanel: React.FC<CuradoriaPanelProps> = ({ onChange, onAbrirCanais
       </div>
 
       {modal && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div role="dialog" aria-modal="true" aria-labelledby="curadoria-modal-titulo" className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-lg">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div role="dialog" aria-modal="true" aria-labelledby="curadoria-modal-titulo" className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-2">
               <h3 id="curadoria-modal-titulo" className="text-2xl font-black tracking-tighter">{modal.tipo === 'correcao' ? 'Solicitar correção' : 'Remover (tirar do ar)'} — {modal.caso.obra?.title ?? 'Obra'}</h3>
               <button type="button" aria-label="Fechar" onClick={() => setModal(null)} className="text-zinc-500 hover:text-white"><X size={24} /></button>

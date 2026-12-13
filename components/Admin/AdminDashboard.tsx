@@ -973,10 +973,17 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     // h-full (e não h-screen): o admin é renderizado dentro de <main flex-1>, que já
     // exclui a barra de navegação inferior (h-28). Com h-screen (100vh) os ~7rem de
     // baixo ficavam escondidos atrás da barra, cortando os botões de idioma dos painéis.
-    <div className="flex h-full bg-[var(--bg-color)] text-[var(--text-color)] font-inter">
-      {/* Sidebar */}
-      <aside className="w-64 bg-[var(--card-bg)] border-r border-[var(--border-color)] flex flex-col p-6 shrink-0">
-        <div className="flex items-center gap-3 mb-12 px-2">
+    //
+    // Celular (abaixo de md = 768 px): o menu lateral de 256 px deixava 104 px para o
+    // painel (a Fila de Aprovação ficava com 0 px de largura). Lá o menu vira uma faixa no
+    // topo, com os rótulos rolando para o lado; do tablet para cima segue a lateral de sempre.
+    // tests/frontend/adminCelular.test.tsx pina estas classes (jsdom não mede tela).
+    <div className="flex flex-col md:flex-row h-full bg-[var(--bg-color)] text-[var(--text-color)] font-inter">
+      {/* Menu: faixa no celular, lateral do tablet para cima. A busca flutuante do App fica
+          no canto de cima, à direita (top-4 right-4): a linha do logo deixa esse canto livre
+          (pr-16) e a faixa dos rótulos, com o Sair no fim, fica abaixo dela. */}
+      <aside className="bg-[var(--card-bg)] border-b md:border-b-0 md:border-r border-[var(--border-color)] flex flex-col p-3 pt-[max(env(safe-area-inset-top,0px),0.75rem)] shrink-0 md:w-64 md:p-6">
+        <div className="flex items-center gap-3 mb-3 pl-2 pr-16 md:mb-12 md:px-2">
           <div className="w-10 h-10 rounded-xl overflow-hidden shrink-0">
             <svg width="40" height="40" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
               <rect width="1024" height="1024" fill="#000000" rx="180" />
@@ -997,7 +1004,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
           <h1 className="text-lg font-black tracking-tighter">Lorflux Studio</h1>
         </div>
 
-        <nav className="flex-1 space-y-2">
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide md:flex-1 md:flex-col md:items-stretch md:gap-0 md:overflow-visible">
+        <nav className="flex gap-2 md:flex-1 md:block md:space-y-2">
           <SidebarLink active={currentSubView === ViewMode.ADMIN_DASHBOARD} onClick={() => setSubView(ViewMode.ADMIN_DASHBOARD)} icon={<LayoutDashboard size={18} />} label="Dashboard" />
           <SidebarLink active={currentSubView === ViewMode.ADMIN_CONTENT} onClick={() => { setSelectedSeries(null); setSelectedEpisode(null); setSubView(ViewMode.ADMIN_CONTENT); }} icon={<Layers size={18} />} label="Gerenciar Conteúdo" />
           <SidebarLink active={currentSubView === ViewMode.ADMIN_ADS} onClick={() => setSubView(ViewMode.ADMIN_ADS)} icon={<Megaphone size={18} />} label="Anúncios" />
@@ -1018,18 +1026,19 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
           <SidebarLink active={currentSubView === ViewMode.ADMIN_PAYMENTS} onClick={() => setSubView(ViewMode.ADMIN_PAYMENTS)} icon={<DollarSign size={18} />} label="Assinantes" />
         </nav>
 
-        <button onClick={onLogout} className="mt-auto flex items-center gap-3 p-4 rounded-2xl text-zinc-500 hover:text-rose-500 font-bold text-sm transition-all">
+        <button onClick={onLogout} className="shrink-0 md:mt-auto flex items-center gap-2 md:gap-3 p-3 md:p-4 rounded-2xl text-zinc-500 hover:text-rose-500 font-bold text-sm transition-all">
           <LogOut size={18} /> Sair
         </button>
+        </div>
       </aside>
 
       {/* Main */}
-      <main className="flex-1 overflow-y-auto p-12 scrollbar-hide">
+      <main className="flex-1 overflow-y-auto p-4 md:p-12 scrollbar-hide">
 
         {/* DASHBOARD */}
         {currentSubView === ViewMode.ADMIN_DASHBOARD && (
           <div className="animate-apple">
-            <h2 className="text-4xl font-black tracking-tighter mb-12">Visão Geral</h2>
+            <h2 className="text-2xl sm:text-4xl font-black tracking-tighter mb-8 sm:mb-12">Visão Geral</h2>
             {loading ? (
               <div className="flex items-center justify-center h-40"><div className="w-8 h-8 border-4 border-rose-500/20 border-t-rose-500 rounded-full animate-spin" /></div>
             ) : stats ? (
@@ -1055,9 +1064,9 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
         {/* CONTEÚDO — Lista de Séries */}
         {currentSubView === ViewMode.ADMIN_CONTENT && !selectedSeries && (
           <div className="max-w-4xl animate-apple">
-            <div className="flex items-center justify-between mb-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-8 md:flex-nowrap md:gap-0">
               <div className="flex items-center gap-3">
-                <h2 className="text-4xl font-black tracking-tighter">Gerenciar Séries</h2>
+                <h2 className="text-2xl sm:text-4xl font-black tracking-tighter">Gerenciar Séries</h2>
                 {naoClassificadasCount > 0 && (
                   <button
                     type="button"
@@ -1096,7 +1105,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                     {contentList.map((item, idx) => {
                       const id = item._id || item.id;
                       return (
-                        <div key={id} className="flex items-center gap-6 p-6 hover:bg-white/5 transition-all">
+                        <div key={id} className="flex flex-wrap items-center gap-3 p-4 hover:bg-white/5 transition-all sm:flex-nowrap sm:gap-6 sm:p-6">
                           <div className="relative shrink-0">
                             <button
                               onClick={() => handleThumbnailClick(id)}
@@ -1141,7 +1150,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                               <span className="flex items-center gap-1 text-[10px] text-rose-500"><ThumbsDown size={11} />{item.totalDislikes ?? 0}</span>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
                             <button onClick={() => openEditSeries(item)} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Editar título, gênero e descrição"><Pencil size={16} /></button>
                             <button onClick={() => setMidiaIdioma({ alvo: 'obra', item })} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Capas por idioma"><Languages size={16} /></button>
                             <button onClick={() => handleSelectSeries(item)} className="p-2 bg-white/5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-all" title="Gerenciar episódios"><List size={16} /></button>
@@ -1197,7 +1206,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                       return (
                         <div
                           key={epId}
-                          className={`flex items-center gap-6 p-6 transition-all relative ${dragOverEpId === epId ? 'bg-sky-600/10 ring-2 ring-sky-500 ring-inset rounded-2xl' : 'hover:bg-white/5'}`}
+                          className={`flex flex-wrap items-center gap-3 p-4 transition-all relative sm:flex-nowrap sm:gap-6 sm:p-6 ${dragOverEpId === epId ? 'bg-sky-600/10 ring-2 ring-sky-500 ring-inset rounded-2xl' : 'hover:bg-white/5'}`}
                           onDragOver={e => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) setDragOverEpId(epId); }}
                           onDragLeave={() => setDragOverEpId(null)}
                           onDrop={e => { e.preventDefault(); const file = e.dataTransfer.files[0]; if (file) handleEpVideoDrop(ep, file); }}
@@ -1240,7 +1249,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                             </div>
                             {ep.description && <p className="text-zinc-600 text-[11px] mt-1 truncate">{ep.description}</p>}
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto sm:flex-nowrap">
                             <span className="flex items-center gap-1 text-[10px] text-zinc-600"><Eye size={11} />{ep.views ?? 0}</span>
                             {selectedSeries?.content_type !== 'hiqua' && (
                               <button
@@ -1500,8 +1509,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
         {/* ANÚNCIOS */}
         {currentSubView === ViewMode.ADMIN_ADS && (
           <div className="max-w-4xl animate-apple">
-            <div className="flex items-center justify-between mb-8">
-              <h2 className="text-4xl font-black tracking-tighter">Anúncios</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-8 md:flex-nowrap md:gap-0">
+              <h2 className="text-2xl sm:text-4xl font-black tracking-tighter">Anúncios</h2>
               <button onClick={openNewAd} className="flex items-center gap-2 px-6 py-3 bg-rose-600 rounded-2xl text-sm font-black uppercase tracking-widest hover:bg-rose-500 transition-all">
                 <Plus size={16} /> Novo Anúncio
               </button>
@@ -1530,7 +1539,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                     {lista.map((ad) => {
                       const id = ad._id || ad.id;
                       return (
-                        <div key={id} className="flex items-center gap-5 p-5 hover:bg-white/5 transition-all">
+                        <div key={id} className="flex flex-wrap items-center gap-3 p-4 hover:bg-white/5 transition-all sm:flex-nowrap sm:gap-5 sm:p-5">
                           <div className="w-20 h-14 bg-zinc-800 rounded-lg overflow-hidden shrink-0 border border-[var(--border-color)]">
                             <ImageWithFallback src={ad.image_url || ad.video?.capa_url || ''} className="w-full h-full object-cover" alt={ad.title} />
                           </div>
@@ -1551,7 +1560,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                               <p data-testid={`anuncio-motivo-video-${id}`} className="text-[11px] text-rose-400 mt-1">{ad.video.motivo}</p>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
                             {ad.link_url && <a href={ad.link_url} target="_blank" rel="noreferrer" className="p-2 bg-white/5 rounded-lg text-zinc-500 hover:text-white transition-all"><ExternalLink size={15} /></a>}
                             <button onClick={() => handleToggleAd(ad)} className="p-2 bg-white/5 rounded-lg transition-all" title={ad.isActive ? 'Desativar' : 'Ativar'}>
                               {ad.isActive ? <ToggleRight size={18} className="text-emerald-400" /> : <ToggleLeft size={18} className="text-zinc-600" />}
@@ -1592,7 +1601,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
 
         {currentSubView === ViewMode.ADMIN_SETTINGS && (
           <div className="max-w-2xl animate-apple">
-            <h2 className="text-4xl font-black tracking-tighter mb-8">Configurações</h2>
+            <h2 className="text-2xl sm:text-4xl font-black tracking-tighter mb-8">Configurações</h2>
 
             {loadingSettings ? (
               <div className="flex items-center justify-center h-40">
@@ -1795,7 +1804,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
         {(currentSubView === ViewMode.ADMIN_USERS || currentSubView === ViewMode.ADMIN_PAYMENTS) && (
           <div className="max-w-4xl animate-apple">
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-4xl font-black tracking-tighter">
+              <h2 className="text-2xl sm:text-4xl font-black tracking-tighter">
                 {currentSubView === ViewMode.ADMIN_PAYMENTS ? 'Assinantes Premium' : 'Usuários'}
               </h2>
               <span className="text-xs font-bold text-zinc-500">{usersTotal} total</span>
@@ -1826,7 +1835,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                     {(currentSubView === ViewMode.ADMIN_PAYMENTS ? usersList.filter(u => u.isPremium) : usersList).map((u) => {
                       const uid = u._id || u.id;
                       return (
-                        <div key={uid} className="flex items-center gap-4 px-6 py-4 hover:bg-white/5 transition-all">
+                        <div key={uid} className="flex flex-wrap items-center gap-3 px-4 py-4 hover:bg-white/5 transition-all sm:flex-nowrap sm:gap-4 sm:px-6">
                           <div className="w-9 h-9 rounded-full bg-zinc-800 border border-[var(--border-color)] shrink-0 flex items-center justify-center text-xs font-black text-zinc-400">
                             {(u.nome || u.email || '?')[0].toUpperCase()}
                           </div>
@@ -1834,7 +1843,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                             <p className="font-bold text-sm truncate">{u.nome || '—'}</p>
                             <p className="text-zinc-500 text-xs truncate">{u.email}</p>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end w-full sm:w-auto">
                             {u.role !== 'user' && (
                               <span className="text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-lg bg-violet-600/20 text-violet-400">{u.role}</span>
                             )}
@@ -1911,8 +1920,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
 
       {/* Modal — Labels de Áudio HLS */}
       {audioLabelModal && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-md">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-md">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xl font-black tracking-tighter">Faixas de Áudio</h3>
               <button onClick={() => setAudioLabelModal(null)} className="text-zinc-500 hover:text-white transition-all"><X size={24} /></button>
@@ -1947,8 +1956,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
 
       {/* Modal — Thumbnail do Episódio */}
       {epThumbModal && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-md">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-md">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xl font-black tracking-tighter">Thumbnail do Episódio</h3>
               <button onClick={() => setEpThumbModal(null)} className="text-zinc-500 hover:text-white transition-all"><X size={24} /></button>
@@ -1996,8 +2005,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
           com tags e classificação o formulário passa de 1.200px e, sem isso,
           topo e botão CRIAR SÉRIE ficavam fora da tela em notebook) */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-8">
               <h3 className="text-2xl font-black tracking-tighter">Nova Série</h3>
               <button onClick={() => setShowCreateModal(false)} className="text-zinc-500 hover:text-white transition-all"><X size={24} /></button>
@@ -2120,8 +2129,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
 
       {/* Modal — Novo Episódio */}
       {showEpisodeModal && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-8">
               <h3 className="text-2xl font-black tracking-tighter">Novo Episódio</h3>
               <button onClick={() => setShowEpisodeModal(false)} className="text-zinc-500 hover:text-white transition-all"><X size={24} /></button>
@@ -2163,8 +2172,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
       )}
       {/* Modal — Editar Série (título/gênero/descrição sem recriar a obra) */}
       {editingSeries && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-8">
               <h3 className="text-2xl font-black tracking-tighter">Editar Série</h3>
               <button onClick={() => setEditingSeries(null)} className="text-zinc-500 hover:text-white transition-all"><X size={24} /></button>
@@ -2260,8 +2269,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
 
       {/* Modal — Editar Episódio (título/descrição) */}
       {editingEpisode && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-lg">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-lg">
             <div className="flex items-center justify-between mb-8">
               <h3 className="text-2xl font-black tracking-tighter">Editar Episódio</h3>
               <button onClick={() => setEditingEpisode(null)} className="text-zinc-500 hover:text-white transition-all"><X size={24} /></button>
@@ -2294,8 +2303,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
 
       {/* Modal — Novo/Editar Anúncio */}
       {showAdModal && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-8">
               <h3 className="text-2xl font-black tracking-tighter">{editingAd ? 'Editar Anúncio' : 'Novo Anúncio'}</h3>
               <button type="button" aria-label="Fechar" onClick={fecharModalAnuncio} className="text-zinc-500 hover:text-white transition-all"><X size={24} /></button>
@@ -2374,7 +2383,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                 </select>
               </div>
               <FormField label="Anunciante" value={adForm.advertiser} onChange={v => setAdForm(f => ({ ...f, advertiser: v }))} />
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-4">
                 <div>
                   <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">Início</label>
                   <input type="date" value={adForm.startsAt} onChange={e => setAdForm(f => ({ ...f, startsAt: e.target.value }))}
@@ -2403,7 +2412,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
 // destaque para a prioridade máxima do Vin não se perder num número igual ao
 // das outras abas. `badgeTitle` é o detalhe em texto (tooltip/leitor de tela).
 const SidebarLink = ({ active, onClick, icon, label, badge, badgeDestaque, badgeTitle }: any) => (
-  <button onClick={onClick} title={badgeTitle} className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all font-bold text-sm ${active ? 'bg-rose-600 text-white' : 'text-zinc-500 hover:bg-white/5'}`}>
+  <button onClick={onClick} title={badgeTitle} className={`shrink-0 whitespace-nowrap md:w-full flex items-center gap-2 md:gap-4 p-3 md:p-4 rounded-2xl transition-all font-bold text-sm ${active ? 'bg-rose-600 text-white' : 'text-zinc-500 hover:bg-white/5'}`}>
     {icon} {label}
     {!!badge && (
       <span className={`ml-auto text-[10px] font-black px-2 py-0.5 rounded-full ${badgeDestaque ? 'bg-rose-600 text-white ring-2 ring-amber-400' : active ? 'bg-white text-rose-600' : 'bg-rose-600 text-white'}`}>

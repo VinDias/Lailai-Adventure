@@ -105,7 +105,7 @@ const RoyaltiesPanel: React.FC = () => {
   return (
     <div className="max-w-5xl animate-apple">
       <div className="flex items-center justify-between flex-wrap gap-4 mb-8">
-        <h2 className="text-4xl font-black tracking-tighter flex items-center gap-3"><Coins size={32} className="text-amber-500" /> Royalties</h2>
+        <h2 className="text-2xl sm:text-4xl font-black tracking-tighter flex items-center gap-3"><Coins size={32} className="text-amber-500" /> Royalties</h2>
         <div className="flex items-center gap-3">
           <input
             type="month"
@@ -191,7 +191,7 @@ const RoyaltiesPanel: React.FC = () => {
           </div>
 
           {/* Tabela por canal */}
-          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden mb-8">
+          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-x-auto mb-8">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-color)] text-[10px] font-black text-zinc-500 uppercase tracking-widest">
@@ -258,7 +258,7 @@ const RoyaltiesPanel: React.FC = () => {
               </div>
             </div>
 
-            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-hidden">
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-[var(--border-color)] text-[10px] font-black text-zinc-500 uppercase tracking-widest">
@@ -319,7 +319,7 @@ const RoyaltiesPanel: React.FC = () => {
               </div>
             </div>
             {(report.adsense?.porCanal?.length ?? 0) > 0 && (
-              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-hidden">
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-x-auto">
                 <table className="w-full text-sm">
                   <tbody>
                     {report.adsense.porCanal.map((c: any) => (
@@ -361,7 +361,7 @@ const RoyaltiesPanel: React.FC = () => {
                 <p className="text-xl font-black">{report.bilhete?.totalCompras ?? 0}</p>
               </div>
             </div>
-            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-hidden">
+            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-[var(--border-color)] text-[10px] font-black text-zinc-500 uppercase tracking-widest">

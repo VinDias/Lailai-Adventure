@@ -14,7 +14,7 @@ const currentPeriod = () => {
 const pct = (v: number) => `${(v * 100).toFixed(2).replace('.', ',')}%`;
 
 const Grupo: React.FC<{ titulo: string; dados: any }> = ({ titulo, dados }) => (
-  <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden mb-6">
+  <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-x-auto mb-6">
     <div className="px-6 py-4 flex items-center justify-between border-b border-[var(--border-color)]">
       <h4 className="text-sm font-black">{titulo}</h4>
       <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">
@@ -27,11 +27,11 @@ const Grupo: React.FC<{ titulo: string; dados: any }> = ({ titulo, dados }) => (
           <tr><td className="px-6 py-6 text-center text-zinc-600 text-xs font-bold uppercase tracking-widest">Nenhum anúncio</td></tr>
         )}
         {dados.anuncios.map((a: any) => (
-          <tr key={a.adId} className="border-b border-[var(--border-color)] last:border-0">
-            <td className="px-6 py-3 font-bold">{a.title}{a.advertiser ? <span className="text-zinc-500 font-normal"> · {a.advertiser}</span> : null}</td>
-            <td className="px-6 py-3 text-right font-black">{a.impressions} imp</td>
-            <td className="px-6 py-3 text-right font-black">{a.clicks} cliques</td>
-            <td className="px-6 py-3 text-right text-zinc-500 font-bold">{pct(a.ctr)}</td>
+          <tr key={a.adId} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3 border-b border-[var(--border-color)] last:border-0 sm:table-row">
+            <td className="w-full font-bold sm:w-auto sm:px-6 sm:py-3">{a.title}{a.advertiser ? <span className="text-zinc-500 font-normal"> · {a.advertiser}</span> : null}</td>
+            <td className="text-right font-black sm:px-6 sm:py-3">{a.impressions} imp</td>
+            <td className="text-right font-black sm:px-6 sm:py-3">{a.clicks} cliques</td>
+            <td className="text-right text-zinc-500 font-bold sm:px-6 sm:py-3">{pct(a.ctr)}</td>
           </tr>
         ))}
       </tbody>

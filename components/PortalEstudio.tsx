@@ -846,7 +846,7 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
         </button>
       </header>
 
-      <nav className="flex gap-2 px-8 mb-6">
+      <nav className="flex flex-wrap gap-2 px-4 sm:px-8 mb-6">
         {([
           ['numeros', t('portal.tabNumbers')],
           ['obras', t('portal.tabWorks')],
@@ -855,7 +855,7 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
           <button
             key={key}
             onClick={() => setAba(key)}
-            className={`px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all ${aba === key ? 'bg-rose-600 text-white' : 'bg-white/5 text-zinc-400 border border-white/10 hover:text-[var(--text-color)]'}`}
+            className={`px-4 sm:px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all ${aba === key ? 'bg-rose-600 text-white' : 'bg-white/5 text-zinc-400 border border-white/10 hover:text-[var(--text-color)]'}`}
           >
             {label}
           </button>
