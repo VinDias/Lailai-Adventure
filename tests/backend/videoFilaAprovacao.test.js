@@ -133,7 +133,8 @@ async function obraComEpisodio(autor, tipo, { video = 'pronto' } = {}) {
     const a = await com(request(app).post(`/api/portal/episodios/${ep.body._id}/video/autorizacao`), autor.token).send({ tamanho: 10 * 1024 * 1024, tipo: 'video/mp4' });
     expect(a.status).toBe(200);
     videoId = a.body.videoId;
-    const status = { enviando: null, processando: 3, pronto: 4, erro: 5 }[video];
+    // Numeração do AVISO do Bunny (webhook): 2 convertendo, 3 pronto, 5 falhou.
+    const status = { enviando: null, processando: 2, pronto: 3, erro: 5 }[video];
     if (status !== null) expect((await webhook(videoId, status)).status).toBe(200);
   }
   return { series: obra.body, episode: ep.body, videoId };
@@ -200,7 +201,7 @@ describe.each([['vcine', 'V-Show'], ['hqcine', 'Anicom']])('obra nova de %s (%s)
     // O Bunny repete "pronto" depois: nada muda no ar e nenhum aviso novo.
     push.mockClear();
     recalculo.mockClear();
-    expect((await webhook(videoId, 4)).status).toBe(200);
+    expect((await webhook(videoId, 3)).status).toBe(200);
     await espera(120);
     expect((await ler(episode)).status).toBe('published');
     expect(push).not.toHaveBeenCalled();
@@ -401,7 +402,7 @@ describe('o que a fila exige de uma obra de vídeo', () => {
     await enviarEpisodio(episode, autor.token);
     expect((await aprovarEpisodio(episode)).status).toBe(200);
 
-    expect((await webhook(videoId, 3)).status).toBe(200);
+    expect((await webhook(videoId, 2)).status).toBe(200);
     expect(await ler(episode)).toMatchObject({ status: 'published' });
     expect((await episodiosPublicos(series._id)).some(e => String(e._id) === String(episode._id))).toBe(true);
   });
@@ -413,13 +414,13 @@ describe('o que a fila exige de uma obra de vídeo', () => {
     expect((await enviarEpisodio(episode, autor.token)).status).toBe(200);
     expect(await naFila(episode._id)).toBeTruthy();
 
-    // O Bunny avisa que o vídeo voltou a processar: o arquivo foi trocado.
-    expect((await webhook(videoId, 3)).status).toBe(200);
+    // O Bunny avisa que o vídeo voltou a converter: o arquivo foi trocado.
+    expect((await webhook(videoId, 2)).status).toBe(200);
     expect(await naFila(episode._id)).toBeUndefined();
     expect(await ler(episode)).toMatchObject({ status: 'draft', submittedAt: null, videoEnvio: { estado: 'processando' } });
     // A obra continua na fila; pronto de novo, o autor reenvia o episódio.
     expect(await naFila(series._id)).toBeTruthy();
-    expect((await webhook(videoId, 4)).status).toBe(200);
+    expect((await webhook(videoId, 3)).status).toBe(200);
     expect((await enviarEpisodio(episode, autor.token)).status).toBe(200);
   });
 

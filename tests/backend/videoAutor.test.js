@@ -338,8 +338,8 @@ describe('autorização de envio do vídeo (TUS assinado): só o dono', () => {
     expect(apagadosDoBunny).toEqual([primeira.videoId]);
     expect((await ler(episode)).videoEnvio).toMatchObject({ videoId: segunda.videoId, estado: 'enviando' });
 
-    // Com o vídeo pronto não há envio em andamento para renovar.
-    expect((await webhook(segunda.videoId, 4)).status).toBe(200);
+    // Com o vídeo pronto (aviso 3, Finished) não há envio em andamento para renovar.
+    expect((await webhook(segunda.videoId, 3)).status).toBe(200);
     expect((await pedirAutorizacao(episode, autor.token, { renovar: true })).status).toBe(409);
   });
 
@@ -362,14 +362,16 @@ describe('R9: vídeo de autor pronto NÃO publica o episódio', () => {
     const { episode, series } = await obraDoAutor(autor, 'vcine');
     const { videoId } = (await pedirAutorizacao(episode, autor.token, { tamanho: 1000, tipo: 'video/mp4' })).body;
 
-    for (const [status, estado] of [[1, 'processando'], [2, 'processando'], [3, 'processando']]) {
+    // Numeração do AVISO (webhook): 0 na fila, 1 processando, 2 convertendo,
+    // 4 UMA resolução pronta (ainda não é o vídeo pronto).
+    for (const [status, estado] of [[0, 'processando'], [1, 'processando'], [2, 'processando'], [4, 'processando']]) {
       expect((await webhook(videoId, status)).status).toBe(200);
       const ep = await ler(episode);
       expect(ep.status).toBe('draft'); // nunca 'processing', que é do caminho do admin
       expect(ep.videoEnvio.estado).toBe(estado);
     }
 
-    const res = await webhook(videoId, 4);
+    const res = await webhook(videoId, 3);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ received: true });
     await espera(120); // os avisos do caminho do admin são disparados sem esperar
@@ -396,7 +398,7 @@ describe('R9: vídeo de autor pronto NÃO publica o episódio', () => {
     await Series.updateOne({ _id: series._id }, { $set: { isPublished: true, genre: 'Drama', content_rating: 'teen' } });
     const { videoId } = (await pedirAutorizacao(episode, autor.token, { tamanho: 1000, tipo: 'video/mp4' })).body;
 
-    expect((await webhook(videoId, 4)).status).toBe(200);
+    expect((await webhook(videoId, 3)).status).toBe(200);
     await espera(120);
     expect((await ler(episode)).status).toBe('draft');
     expect(push).not.toHaveBeenCalled();
@@ -443,7 +445,7 @@ describe('o vídeo do admin continua como era', () => {
   it('webhook de vídeo pronto: publica o episódio, grava o endereço e dispara o aviso e o recálculo', async () => {
     const { push, recalculo } = espiarAvisos();
     const { episode, series } = await episodioDoAdmin();
-    const res = await webhook(episode.bunnyVideoId, 4);
+    const res = await webhook(episode.bunnyVideoId, 3);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ received: true });
 
@@ -472,7 +474,7 @@ describe('o vídeo do admin continua como era', () => {
     // O que as rotas de envio do admin gravam: outro vídeo, em processamento.
     await Episode.updateOne({ _id: episode._id }, { $set: { bunnyVideoId: 'video-novo-do-admin', status: 'processing' } });
 
-    expect((await webhook('video-novo-do-admin', 4)).status).toBe(200);
+    expect((await webhook('video-novo-do-admin', 3)).status).toBe(200);
     expect((await ler(episode)).status).toBe('published');
     await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1), { timeout: 2000, interval: 20 });
     // E o portal deixa de mostrar o envio antigo do autor.
@@ -499,9 +501,9 @@ describe('aviso de vídeo pronto no portal', () => {
     const { videoId } = (await pedirAutorizacao(episode, autor.token, { tamanho: 1000, tipo: 'video/mp4' })).body;
     expect((await estadoDoVideo(episode, autor.token)).body).toMatchObject({ estado: 'enviando', videoId, pronto: false });
 
-    await webhook(videoId, 3);
+    await webhook(videoId, 2);
     expect((await estadoDoVideo(episode, autor.token)).body).toMatchObject({ estado: 'processando', pronto: false });
-    await webhook(videoId, 4);
+    await webhook(videoId, 3);
     expect((await estadoDoVideo(episode, autor.token)).body).toMatchObject({ estado: 'pronto', pronto: true });
 
     // O estado também vem na lista de capítulos que o Meu Estúdio já lê.
@@ -535,5 +537,100 @@ describe('aviso de vídeo pronto no portal', () => {
     await pedirAutorizacao(episode, autor.token, { tamanho: 1000, tipo: 'video/mp4' });
     await estadoDoVideo(episode, autor.token);
     expect(consultas).toEqual([]);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 13/12/2026: o aviso do Bunny (webhook) tem numeração própria, diferente da
+// do objeto do vídeo (https://bunny.net/docs/stream-webhook: 3 Finished,
+// 4 Resolution finished; https://bunny.net/docs/reference/video_getvideo:
+// 4 Finished). As ordens abaixo são as que chegaram na produção (logs de 19 a
+// 21/03/2026, 15 vídeos): 0 1 1 2 4 4 3 na maioria, 0 1 1 2 4 3 4 em dois e
+// 6 0 7 1 1 2 4 4 3 no envio pelo navegador. Lido com a numeração do objeto,
+// o 4 publicava o episódio e o 3 o devolvia para "processing".
+describe('numeração do aviso do Bunny: a ordem real dos avisos', () => {
+  async function episodioDoAdmin(extra = {}) {
+    contador += 1;
+    const series = await Series.create({ title: `Novela Ordem Real ${contador}`, content_type: 'vcine', isPublished: true, genre: 'Drama', content_rating: 'teen' });
+    const episode = await Episode.create({ seriesId: series._id, episode_number: 1, title: 'EP ordem real', status: 'processing', bunnyVideoId: `video-ordem-${contador}`, ...extra });
+    return { series, episode };
+  }
+  const avisos = async (id, ordem) => { for (const s of ordem) expect((await webhook(id, s)).status).toBe(200); };
+
+  it('episódio do admin: 0 1 1 2 4 4 3 termina PUBLICADO, com o endereço, e o aviso de capítulo novo sai só no 3', async () => {
+    const { push } = espiarAvisos();
+    const { episode } = await episodioDoAdmin({ status: 'draft' });
+    await avisos(episode.bunnyVideoId, [0, 1, 1, 2, 4, 4]);
+    expect((await ler(episode)).status).toBe('processing'); // uma resolução pronta ainda não é o vídeo pronto
+    expect(push).not.toHaveBeenCalled();
+    await avisos(episode.bunnyVideoId, [3]);
+    const ep = await ler(episode);
+    expect(ep.status).toBe('published');
+    expect(ep.video_url).toBe(`https://${CDN}/${episode.bunnyVideoId}/playlist.m3u8`);
+    await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1), { timeout: 2000, interval: 20 });
+  });
+
+  it('episódio do admin: as outras ordens reais (0 1 1 2 4 3 4; 6 0 7 1 1 2 4 4 3) também terminam publicadas', async () => {
+    espiarAvisos();
+    for (const ordem of [[0, 1, 1, 2, 4, 3, 4], [6, 0, 7, 1, 1, 2, 4, 4, 3]]) {
+      const { episode } = await episodioDoAdmin({ status: 'draft' });
+      await avisos(episode.bunnyVideoId, ordem);
+      expect((await ler(episode)).status).toBe('published');
+    }
+  });
+
+  it('episódio publicado não sai do ar por aviso repetido ou fora de ordem (0, 1, 2, 5, 6, 7, 8) nem pelos avisos que não são de estado (9 a 13, 32, 33)', async () => {
+    espiarAvisos();
+    const { episode } = await episodioDoAdmin();
+    await avisos(episode.bunnyVideoId, [3]);
+    const noAr = await ler(episode);
+    expect(noAr.status).toBe('published');
+    await avisos(episode.bunnyVideoId, [2, 0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 32, 33]);
+    const depois = await ler(episode);
+    expect(depois.status).toBe('published');
+    expect(depois.video_url).toBe(noAr.video_url);
+  });
+
+  it('antes de publicar: falha na conversão (5) ou no envio (8) põe em rascunho; legenda gerada (9) não mexe', async () => {
+    const a = (await episodioDoAdmin()).episode;
+    await avisos(a.bunnyVideoId, [2, 5]);
+    expect((await ler(a)).status).toBe('draft');
+    const b = (await episodioDoAdmin()).episode;
+    await avisos(b.bunnyVideoId, [6, 8]);
+    expect((await ler(b)).status).toBe('draft');
+    const c = (await episodioDoAdmin()).episode;
+    await avisos(c.bunnyVideoId, [2, 9]);
+    expect((await ler(c)).status).toBe('processing');
+  });
+
+  it('vídeo do autor: 6 0 7 1 1 2 4 4 3 nunca passa por "erro", só fica "pronto" no 3, e o episódio segue rascunho', async () => {
+    espiarAvisos();
+    const autor = await criarAutor();
+    const { episode } = await obraDoAutor(autor, 'vcine');
+    const { videoId } = (await pedirAutorizacao(episode, autor.token, { tamanho: 1000, tipo: 'video/mp4' })).body;
+    const vistos = [];
+    for (const s of [6, 0, 7, 1, 1, 2, 4, 4]) {
+      expect((await webhook(videoId, s)).status).toBe(200);
+      vistos.push((await ler(episode)).videoEnvio.estado);
+    }
+    expect(vistos).toEqual(['enviando', 'processando', 'processando', 'processando', 'processando', 'processando', 'processando', 'processando']);
+    await avisos(videoId, [3]);
+    const ep = await ler(episode);
+    expect(ep.videoEnvio.estado).toBe('pronto');
+    expect(ep.video_url).toBe(`https://${CDN}/${videoId}/playlist.m3u8`);
+    expect(ep.status).toBe('draft');
+  });
+
+  it('vídeo do autor na fila: o 4 de uma resolução que chega DEPOIS do 3 (fora de ordem) não tira o episódio da fila', async () => {
+    const autor = await criarAutor();
+    const { episode } = await obraDoAutor(autor, 'vcine');
+    const { videoId } = (await pedirAutorizacao(episode, autor.token, { tamanho: 1000, tipo: 'video/mp4' })).body;
+    await avisos(videoId, [0, 1, 2, 3]);
+    const enviado = new Date();
+    await Episode.updateOne({ _id: episode._id }, { $set: { submittedAt: enviado } });
+    await avisos(videoId, [4, 3]);
+    const ep = await ler(episode);
+    expect(ep.videoEnvio.estado).toBe('pronto');
+    expect(ep.submittedAt).toEqual(enviado);
   });
 });

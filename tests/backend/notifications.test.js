@@ -865,8 +865,8 @@ describe('disparo do push nos quatro caminhos de publicação', () => {
     });
   });
 
-  describe('caminho 3 — webhook do Bunny com Status 4', () => {
-    it('dispara o push quando o Bunny reporta Status 4 (Finished) — o vídeo é o conteúdo', async () => {
+  describe('caminho 3 — webhook do Bunny com Status 3 (Finished)', () => {
+    it('dispara o push quando o Bunny reporta Status 3 (Finished) — o vídeo é o conteúdo', async () => {
       let chamadas = 0;
       notificationService.__setTransportForTests(async () => { chamadas += 1; });
 
@@ -887,7 +887,7 @@ describe('disparo do push nos quatro caminhos de publicação', () => {
         const res = await request(app)
           .post('/api/bunny/webhook')
           .set('x-webhook-token', 'segredo-teste-notificacoes')
-          .send({ VideoGuid: episodio.bunnyVideoId, Status: 4 });
+          .send({ VideoGuid: episodio.bunnyVideoId, Status: 3 });
 
         expect(res.status).toBe(200);
       } finally {
@@ -903,7 +903,7 @@ describe('disparo do push nos quatro caminhos de publicação', () => {
       expect(episodioAtualizado.notificationSentAt).not.toBeNull();
     });
 
-    it('webhook com Status 2 (Processing) não dispara — episódio não fica published', async () => {
+    it('webhook com Status 2 (Encoding) não dispara — episódio não fica published', async () => {
       let chamadas = 0;
       notificationService.__setTransportForTests(async () => { chamadas += 1; });
 

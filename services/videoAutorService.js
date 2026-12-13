@@ -65,8 +65,10 @@ const TIPOS_DE_ARQUIVO = ['video/mp4', 'video/quicktime', 'video/x-matroska', 'v
 // em tempos enquanto o vídeo processa).
 const INTERVALO_DE_CONSULTA_MS = 5000;
 
-// Estados do Bunny Stream: 0 criado, 1 enviado, 2 processando, 3 convertendo,
-// 4 pronto, 5 erro, 6 envio falhou.
+// Estados do OBJETO do vídeo no Bunny Stream (a consulta, VideoModelStatus): 0 criado,
+// 1 enviado, 2 processando, 3 convertendo, 4 pronto, 5 erro, 6 envio falhou. O AVISO do
+// webhook tem outra numeração (3 é o pronto, 4 é uma resolução só): routes/bunnyWebhook.js
+// traduz o aviso para esta antes de chamar `aplicarStatusDoBunny`.
 const ESTADO_POR_STATUS = { 0: 'enviando', 1: 'processando', 2: 'processando', 3: 'processando', 4: 'pronto', 5: 'erro', 6: 'erro' };
 
 function erro(status, mensagem) {
@@ -228,7 +230,8 @@ async function autorizarEnvio({ episode, series, tamanho, tipo, renovar = false 
 }
 
 /**
- * Um estado do Bunny para o vídeo `videoGuid`. Se o vídeo é de AUTOR, grava
+ * Um estado do Bunny (numeração do OBJETO do vídeo; null ou desconhecido: só
+ * diz se o vídeo é de autor, sem mudar nada) para o vídeo `videoGuid`. Se o vídeo é de AUTOR, grava
  * só o estado do vídeo (e o endereço, quando pronto) e devolve o episódio:
  * quem chamou NÃO publica nem avisa ninguém. Se não é de autor, devolve null
  * e quem chamou segue o caminho de sempre (o do admin).
