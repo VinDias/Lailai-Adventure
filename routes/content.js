@@ -298,6 +298,12 @@ router.delete('/series/:id', verifyToken, requireAdmin, async (req, res) => {
     } catch (err) {
       logger.error('[Content] DELETE /series/:id: edições pendentes não removidas', err);
     }
+    // Fase 8, item 1: edição pendente da obra no ar e dos capítulos de vídeo.
+    try {
+      await require('../services/edicaoPublicadaService').removerPorFiltro({ seriesId: req.params.id });
+    } catch (err) {
+      logger.error('[Content] DELETE /series/:id: edições de obra no ar não removidas', err);
+    }
     await Series.findByIdAndDelete(req.params.id);
     res.json({ success: true, message: 'Série e episódios removidos.' });
   } catch (err) {
@@ -581,6 +587,13 @@ router.put('/episodes/:id', verifyToken, requireAdmin, async (req, res) => {
     const episode = await Episode.findByIdAndUpdate(req.params.id, { $set: updates }, { new: true, runValidators: true });
     if (!episode) return res.status(404).json({ error: 'Episódio não encontrado.' });
 
+    // Fase 8, item 1: capítulo movido para outra obra leva junto a edição
+    // pendente (a fila e o Meu Estúdio contam pela obra).
+    if ('seriesId' in updates) {
+      await require('../models/EdicaoPublicada').updateOne({ _id: episode._id }, { $set: { seriesId: episode.seriesId } })
+        .catch(err => logger.error('[Content] PUT /episodes/:id: edição pendente não acompanhou a obra', err));
+    }
+
     // Edição publicou o episódio (ou ele já estava publicado) → dispara o
     // push. notifyEpisodePublished tem claim próprio (notificationSentAt):
     // se já foi enviado, a chamada é um no-op — seguro repetir aqui sempre
@@ -613,6 +626,12 @@ router.delete('/episodes/:id', verifyToken, requireAdmin, async (req, res) => {
       await require('../services/revisaoEpisodioService').removerComOsEpisodios([episode.toObject()]);
     } catch (err) {
       logger.error('[Content] DELETE /episodes/:id: edição pendente não removida', err);
+    }
+    // Fase 8, item 1: edição pendente do capítulo de vídeo no ar.
+    try {
+      await require('../services/edicaoPublicadaService').removerPorFiltro({ _id: episode._id });
+    } catch (err) {
+      logger.error('[Content] DELETE /episodes/:id: edição de capítulo no ar não removida', err);
     }
     res.json({ success: true, message: 'Episódio removido.' });
   } catch (err) {
@@ -674,7 +693,9 @@ router.get('/ads', async (req, res) => {
         { $or: [{ endsAt: null }, { endsAt: { $gte: startOfToday } }] }
       ]
     }).lean();
-    res.json(ads);
+    // Fase 8, item 2: anúncio com vídeo enviado no cadastro sai com a URL
+    // assinada do vídeo convertido; sem vídeo, sai exatamente como antes.
+    res.json(await require('../services/anuncioVideoService').prepararParaOSite(ads));
   } catch (err) {
     res.json([]); // fallback vazio se modelo não existir ainda
   }

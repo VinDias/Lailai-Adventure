@@ -19,7 +19,15 @@ const crypto = require('crypto');
 const API = 'https://video.bunnycdn.com/library';
 const ENDPOINT_TUS = 'https://video.bunnycdn.com/tusupload';
 
+// Prazo de cada chamada à API. Sem ele, o `fetch` do Node espera até 5
+// minutos e o nginx corta em 60 s: a lista de anúncios do admin (que confere
+// no Bunny o vídeo ainda convertendo) e o pedido de envio ficavam presos com
+// o Bunny lento (revisão da fase 8, 13/12/2026).
+const PRAZO_PADRAO_MS = 15000;
+
 let clienteDeTeste = null;
+let fetchDeTeste = null;
+let prazoMs = PRAZO_PADRAO_MS;
 
 function isConfigured() {
   return Boolean(process.env.BUNNY_API_KEY && process.env.BUNNY_LIBRARY_ID);
@@ -36,12 +44,20 @@ function semRedeEmTeste() {
 }
 
 async function chamar(caminho, opcoes = {}) {
-  semRedeEmTeste();
-  const res = await fetch(`${API}/${libraryId()}${caminho}`, {
-    ...opcoes,
-    headers: { AccessKey: process.env.BUNNY_API_KEY, 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
-  });
-  return res;
+  if (!fetchDeTeste) semRedeEmTeste();
+  const buscar = fetchDeTeste || fetch;
+  try {
+    return await buscar(`${API}/${libraryId()}${caminho}`, {
+      ...opcoes,
+      headers: { AccessKey: process.env.BUNNY_API_KEY, 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
+      signal: AbortSignal.timeout(prazoMs),
+    });
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      throw new Error(`Bunny Stream não respondeu em ${Math.max(1, Math.round(prazoMs / 1000))} s`);
+    }
+    throw e;
+  }
 }
 
 /** Cria o vídeo (vazio) na biblioteca e devolve o id (guid). */
@@ -54,14 +70,31 @@ async function createVideo(title) {
   return String(body.guid);
 }
 
-/** Estado do vídeo no Bunny: { status } (0 a 6), ou null se não existe. */
+/**
+ * O vídeo no Bunny, ou null se não existe. `status` é a numeração do OBJETO do
+ * vídeo (0 criado, 1 enviado, 2 processando, 3 convertendo, 4 pronto, 5 erro,
+ * 6 envio falhou, 7 e 8 preparo JIT), que NÃO é a do webhook (lá 3 é pronto
+ * e 4 é "uma resolução pronta"). Os demais campos são os que o vídeo do
+ * anúncio confere depois da conversão (fase 8): duração em segundos inteiros,
+ * largura e altura do arquivo original, rotação gravada no arquivo,
+ * resoluções já convertidas, se há MP4 de reserva e o nome da capa.
+ */
 async function getVideo(videoId) {
   if (clienteDeTeste) return clienteDeTeste.getVideo(videoId);
   const res = await chamar(`/videos/${encodeURIComponent(videoId)}`, { method: 'GET' });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Bunny Stream respondeu ${res.status} ao consultar o vídeo`);
   const body = await res.json();
-  return { status: body.status };
+  return {
+    status: body.status,
+    length: body.length,
+    width: body.width,
+    height: body.height,
+    rotation: body.rotation ?? null,
+    availableResolutions: body.availableResolutions ?? '',
+    hasMP4Fallback: body.hasMP4Fallback === true,
+    thumbnailFileName: body.thumbnailFileName ?? null,
+  };
 }
 
 /** Apaga o vídeo da biblioteca. 404 conta como apagado. */
@@ -92,7 +125,20 @@ function __setClientForTests(cliente) {
   clienteDeTeste = cliente;
 }
 
+/**
+ * Injeção exclusiva de testes: um `fetch` falso no lugar da rede, para
+ * conferir as funções DE VERDADE (o JSON do Bunny lido campo a campo, o
+ * prazo). `prazoMs` encurta o prazo; null volta ao normal.
+ */
+function __setFetchForTests(f, { prazoMs: prazo } = {}) {
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('__setFetchForTests só pode ser usado em NODE_ENV=test');
+  }
+  fetchDeTeste = f;
+  prazoMs = f && prazo ? prazo : PRAZO_PADRAO_MS;
+}
+
 module.exports = {
   isConfigured, libraryId, createVideo, getVideo, deleteVideo, assinaturaTus,
-  ENDPOINT_TUS, __setClientForTests,
+  ENDPOINT_TUS, PRAZO_PADRAO_MS, __setClientForTests, __setFetchForTests,
 };

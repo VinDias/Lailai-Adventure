@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const crypto = require('crypto');
 const logger = require('../utils/logger');
 const Episode = require('../models/Episode');
 const multer = require('multer');
@@ -10,6 +9,7 @@ const axios = require('axios');
 const { podeVerRascunho, isAdminUser, temCanalAtivo, serieDeCanalAtivoDoUsuario } = require('../utils/ownership');
 const { serieVisivelPara } = require('../utils/parentalFilter');
 const { autorizarConteudo, responderBloqueio } = require('../utils/autorizacaoConteudo');
+const { urlAssinada } = require('../utils/assinaturaCdnBunny');
 
 const { toSlug } = require('../utils/slug');
 
@@ -115,6 +115,15 @@ router.post('/webhook', express.json(), verifyBunnyWebhook, async (req, res) => 
   }
 
   try {
+    // Fase 8, item 2: vídeo enviado no cadastro de ANÚNCIO. Ramo próprio, que
+    // nunca mexe em episódio: o aviso só faz o servidor conferir o vídeo no
+    // Bunny (duração, proporção, conversão) e responder.
+    const doAnuncio = await require('../services/anuncioVideoService').aplicarAvisoDoBunny(VideoGuid);
+    if (doAnuncio) {
+      logger.info(`[Bunny Webhook] Vídeo de anúncio ${VideoGuid}: ${doAnuncio.estado}`);
+      return res.json({ received: true });
+    }
+
     // O aviso na numeração do objeto (null: aviso que não muda estado).
     const objeto = objetoPeloAviso(Status);
 
@@ -562,6 +571,12 @@ router.get('/video-status/:videoId', (req, res) => {
 
         const video = await bunnyRes.json();
 
+        // Fase 8, item 2: vídeo de anúncio também não mexe em episódio aqui.
+        const doAnuncio = await require('../services/anuncioVideoService').aplicarAvisoDoBunny(videoId);
+        if (doAnuncio) {
+          return res.json({ bunnyStatus: video.status, anuncio: require('../services/anuncioVideoService').resumo(doAnuncio), videoDeAnuncio: true });
+        }
+
         // Frente A, item 9 (risco R9): a consulta manual também não publica
         // episódio cujo vídeo foi enviado pelo autor; só atualiza o estado do
         // vídeo. A publicação dele é pela fila de aprovação.
@@ -669,12 +684,9 @@ router.get('/signed-url', (req, res) => {
     // Bunny CDN Basic Token Authentication: Base64URL(MD5(tokenKey + tokenPath + expires)).
     // Assina pro DIRETÓRIO do vídeo (token_path), pra que o mesmo token cubra o playlist
     // master, as sub-playlists por resolução (/480p/video.m3u8 etc.) e os segmentos .ts —
-    // tudo que o hls.js requisita reusando o mesmo token via xhrSetup.
-    const tokenPath = `/${videoId}/`;
-    const token = crypto.createHash('md5').update(tokenKey + tokenPath + expires).digest('base64')
-      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
-
-    const signedUrl = `https://${cdnHostname}${tokenPath}playlist.m3u8?token=${token}&expires=${expires}&token_path=${encodeURIComponent(tokenPath)}`;
+    // tudo que o hls.js requisita reusando o mesmo token via xhrSetup. A conta mora em
+    // utils/assinaturaCdnBunny.js (o vídeo do anúncio usa a mesma).
+    const signedUrl = urlAssinada({ hostname: cdnHostname, chave: tokenKey, videoId, arquivo: 'playlist.m3u8', expira: expires });
     res.json({ signedUrl, expires });
   });
 });

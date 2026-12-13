@@ -1,7 +1,8 @@
 
 import API_URL from '../config/api';
 import { getAnonymousId } from '../utils/anonymousId';
-import { escolherAnuncio } from '../utils/escolherAnuncio';
+import { escolherAnuncio, cabeNoLugar } from '../utils/escolherAnuncio';
+import type { LugarDoAnuncio } from '../utils/escolherAnuncio';
 import { estaNoAppAndroid } from '../utils/appAndroid';
 
 /** Edição de um episódio publicado, sem os painéis (services/revisaoEpisodioService.js `resumo`). */
@@ -25,12 +26,49 @@ export interface RevisaoResumo {
   updatedAt?: string | null;
 }
 
+/**
+ * Edição de obra no ar ou de capítulo de vídeo no ar, à espera de aprovação
+ * (Fase 8, item 1; services/edicaoPublicadaService.js `resumo`). Campo
+ * ausente em `mudancas` = sem mudança; capa por idioma '' = remover.
+ */
+export interface EdicaoResumo {
+  alvo: 'obra' | 'episodio';
+  id: string;
+  seriesId: string;
+  status: 'editando' | 'enviada';
+  submittedAt: string | null;
+  devolucao: { motivo: string; em: string } | null;
+  mudancas: {
+    title?: string;
+    description?: string;
+    capa?: string;
+    capas: Partial<Record<'pt' | 'en' | 'es' | 'zh', string>>;
+    legendas: Partial<Record<'pt' | 'en' | 'es' | 'zh', { url?: string; bytes?: number | null; remover?: boolean }>>;
+  };
+  total: number;
+  updatedAt?: string | null;
+}
+
 /** Estado do vídeo que o autor enviou (services/videoAutorService.js `resumo`). */
 export interface EstadoVideoEpisodio {
   estado: 'sem-video' | 'enviando' | 'processando' | 'pronto' | 'erro';
   videoId: string | null;
   atualizadoEm: string | null;
   pronto: boolean;
+}
+
+/** Vídeo do anúncio enviado no cadastro (services/anuncioVideoService.js `resumo`). */
+export interface EstadoVideoAnuncio {
+  videoId: string;
+  estado: 'enviando' | 'processando' | 'pronto' | 'recusado' | 'erro';
+  motivo: string | null;
+  duracao: number | null;
+  largura: number | null;
+  altura: number | null;
+  pronto: boolean;
+  /** Prévia assinada, quando pronto. */
+  video_url?: string | null;
+  capa_url?: string | null;
 }
 
 /** Autorização de curta duração para o envio TUS direto ao Bunny Stream. */
@@ -570,11 +608,15 @@ class ApiService {
     URL.revokeObjectURL(url);
   }
 
-  async getRandomAd() {
+  /**
+   * Um anúncio próprio para o lugar: o banner do feed só recebe anúncio com
+   * imagem (nunca toca vídeo); a tela cheia recebe imagem ou vídeo (fase 8).
+   */
+  async getRandomAd(lugar: LugarDoAnuncio) {
     try {
       const ads = await this.request<any[]>('/content/ads');
       // Terceiros primeiro, promoção da Lorflux depois (Fase 7 B3).
-      return escolherAnuncio(ads);
+      return escolherAnuncio((Array.isArray(ads) ? ads : []).filter(a => cabeNoLugar(a, lugar)));
     } catch (e) {
       // empty state
     }
@@ -771,12 +813,30 @@ class ApiService {
     return this.request<any[]>('/admin/ads');
   }
 
-  async createAd(data: { title: string; image_url: string; tipo?: 'terceiro' | 'promocao'; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
+  // Fase 8: o anúncio tem imagem OU vídeo enviado (`video_id`, de
+  // autorizarEnvioVideoAnuncio). `video_id: null` tira o vídeo do anúncio.
+  async createAd(data: { title: string; image_url?: string; video_id?: string | null; video_url?: string; tipo?: 'terceiro' | 'promocao'; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
     return this.request<any>('/admin/ads', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateAd(id: string, data: Partial<{ title: string; image_url: string; tipo: 'terceiro' | 'promocao'; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
+  async updateAd(id: string, data: Partial<{ title: string; image_url: string; video_id: string | null; video_url: string; tipo: 'terceiro' | 'promocao'; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
     return this.request<any>(`/admin/ads/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+  }
+
+  // ─── Fase 8, item 2: vídeo do anúncio enviado no cadastro ─────────────────
+  // routes/ads.js. O arquivo vai do navegador direto ao Bunny Stream
+  // (utils/envioVideoTus.ts, o mesmo do vídeo do episódio); aqui só a
+  // autorização, o estado da conversão e o descarte do vídeo não salvo.
+  async autorizarEnvioVideoAnuncio(dados: { tamanho: number; tipo: string; nome: string; duracao?: number | null; largura?: number | null; altura?: number | null }) {
+    return this.request<AutorizacaoEnvioVideo>('/admin/ads/videos/autorizacao', { method: 'POST', body: JSON.stringify(dados) });
+  }
+
+  async getEstadoVideoAnuncio(videoId: string) {
+    return this.request<EstadoVideoAnuncio>(`/admin/ads/videos/${encodeURIComponent(videoId)}`);
+  }
+
+  async descartarVideoAnuncio(videoId: string) {
+    return this.request<{ descartado: boolean }>(`/admin/ads/videos/${encodeURIComponent(videoId)}`, { method: 'DELETE' });
   }
 
   async deleteAd(id: string) {
@@ -1264,6 +1324,41 @@ class ApiService {
     return this.request<{ revisao: RevisaoResumo }>(`/portal/episodios/${episodeId}/revisao/enviar`, { method: 'POST' });
   }
 
+  // ─── Fase 8, item 1: edição de obra no ar e de capítulo de vídeo no ar ────
+  // Rotas em routes/portal.js (/api/portal/edicoes). `alvo` na URL: 'obras'
+  // ou 'episodios'. Capas e legendas por idioma da edição usam as rotas de
+  // sempre (enviarMidiaIdioma/removerMidiaIdioma), que devolvem `edicao`.
+  async getPortalEdicoes(seriesId: string) {
+    return this.request<{ edicoes: EdicaoResumo[] }>(`/portal/series/${seriesId}/edicoes`);
+  }
+
+  async salvarEdicaoTexto(alvo: 'obras' | 'episodios', id: string, campos: { title?: string; description?: string }) {
+    return this.request<{ edicao: EdicaoResumo }>(`/portal/edicoes/${alvo}/${id}`, { method: 'PUT', body: JSON.stringify(campos) });
+  }
+
+  async enviarCapaDaEdicao(alvo: 'obras' | 'episodios', id: string, file: File): Promise<{ edicao: EdicaoResumo }> {
+    const form = new FormData();
+    form.append('arquivo', file);
+    const response = await this.fetchAutenticado(`${API_URL}/portal/edicoes/${alvo}/${id}/capa`, { method: 'PUT', body: form });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error || `Erro ${response.status}`);
+    }
+    return response.json();
+  }
+
+  async desfazerCapaDaEdicao(alvo: 'obras' | 'episodios', id: string) {
+    return this.request<{ edicao: EdicaoResumo }>(`/portal/edicoes/${alvo}/${id}/capa`, { method: 'DELETE' });
+  }
+
+  async enviarEdicao(alvo: 'obras' | 'episodios', id: string) {
+    return this.request<{ edicao: EdicaoResumo }>(`/portal/edicoes/${alvo}/${id}/enviar`, { method: 'POST' });
+  }
+
+  async descartarEdicao(alvo: 'obras' | 'episodios', id: string) {
+    return this.request<{ descartada: boolean; apagadosDoBunny: number }>(`/portal/edicoes/${alvo}/${id}`, { method: 'DELETE' });
+  }
+
   // ─── Excluir capítulo e obra pelo autor (retorno do cliente em 27/11/2026) ──
   // Rotas DELETE em routes/portal.js. Em PUBLICADO o servidor exige o título
   // digitado (`confirmacao`): sem ele responde 400 com `exigeConfirmacao`.
@@ -1358,10 +1453,16 @@ class ApiService {
     return this.request<any>(`/admin/aprovacoes/revisoes/${id}/aprovar`, { method: 'POST' });
   }
 
+  // Fase 8, item 1: edição de obra no ar ou de capítulo de vídeo no ar
+  // (`tipo: 'edicao'`). Devolver usa a rota genérica, com tipo 'edicao'.
+  async aprovarEdicaoAdmin(id: string) {
+    return this.request<any>(`/admin/aprovacoes/edicoes/${id}/aprovar`, { method: 'POST' });
+  }
+
   // tipo aceita 'series' | 'episode' | 'episodes' (o backend normaliza o
   // plural — ver routes/adminPortal.js) — a UI sempre manda o `item.tipo`
   // devolvido por getAdminAprovacoes, que já é singular.
-  async devolverAprovacao(tipo: 'series' | 'episode' | 'episodes' | 'revisao', id: string, texto: string) {
+  async devolverAprovacao(tipo: 'series' | 'episode' | 'episodes' | 'revisao' | 'edicao', id: string, texto: string) {
     return this.request<{ success: boolean; mensagem: any }>(`/admin/aprovacoes/${tipo}/${id}/devolver`, {
       method: 'POST',
       body: JSON.stringify({ texto }),

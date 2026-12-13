@@ -24,6 +24,7 @@ const RevisaoEpisodio = require('../models/RevisaoEpisodio');
 const revisaoService = require('../services/revisaoEpisodioService');
 const videoAutor = require('../services/videoAutorService');
 const exclusaoAutor = require('../services/exclusaoAutorService');
+const edicaoPublicada = require('../services/edicaoPublicadaService');
 
 router.use(verifyToken);
 
@@ -60,7 +61,7 @@ router.get('/meu-estudio', requireCanalDoUsuario, async (req, res) => {
       const seriesIds = seriesDoCanal.map(s => s._id);
       const seriesPendentes = seriesDoCanal.filter(s => s.submittedAt && !s.isPublished).length;
 
-      const [episodiosPendentes, edicoesPendentes, mensagensNaoLidas] = await Promise.all([
+      const [episodiosPendentes, edicoesPendentes, edicoesDePublicado, mensagensNaoLidas] = await Promise.all([
         Episode.countDocuments({
           seriesId: { $in: seriesIds },
           submittedAt: { $ne: null },
@@ -73,6 +74,9 @@ router.get('/meu-estudio', requireCanalDoUsuario, async (req, res) => {
           seriesId: { $in: seriesIds },
           status: { $in: ['enviada', 'aprovando'] },
         }),
+        // Fase 8, item 1: edição de obra no ar ou de capítulo de vídeo no ar
+        // que está na fila também é coisa pendente de aprovação.
+        edicaoPublicada.contarNaFila(seriesIds),
         // Thread vigente do usuário: canal + ownerUserId = ele mesmo (o
         // dono atual — troca de dono arquiva a thread anterior, T1), só
         // mensagens do editor, ainda não lidas nem arquivadas.
@@ -93,7 +97,7 @@ router.get('/meu-estudio', requireCanalDoUsuario, async (req, res) => {
         // "Pendentes de aprovação" = submittedAt preenchido e ainda não
         // publicado, somando séries e capítulos (spec), mais as edições de
         // episódio publicado que estão na fila.
-        pendentes: seriesPendentes + episodiosPendentes + edicoesPendentes,
+        pendentes: seriesPendentes + episodiosPendentes + edicoesPendentes + edicoesDePublicado,
         mensagensNaoLidas,
       };
     }));
@@ -704,6 +708,137 @@ router.delete('/episodios/:id/revisao', requireCanalDoUsuario, async (req, res) 
     if (responderCastError(err, res, 'Episódio não encontrado.')) return;
     logger.error('[Portal] DELETE /episodios/:id/revisao', err);
     res.status(500).json({ error: 'Erro ao descartar a edição.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Edição de obra NO AR e de capítulo NO AR de obra de vídeo, com aprovação
+// (Fase 8, item 1). As mudanças ficam na edição pendente
+// (models/EdicaoPublicada.js); o que está no ar não muda até o moderador
+// aprovar (combinado com o cliente em 11/12/2026). Regras em
+// services/edicaoPublicadaService.js. Capas e legendas por idioma da edição
+// passam pelas rotas de sempre (/api/midia-idioma), que desviam para a
+// edição quando o alvo está no ar.
+//
+//  GET    /api/portal/series/:id/edicoes          edições da obra e dos capítulos dela
+//  PUT    /api/portal/edicoes/:alvo/:id           { title?, description? }  (alvo: obras | episodios)
+//  PUT    /api/portal/edicoes/:alvo/:id/capa      multipart, campo "arquivo" (JPEG/PNG)
+//  DELETE /api/portal/edicoes/:alvo/:id/capa      desfaz a capa nova
+//  POST   /api/portal/edicoes/:alvo/:id/enviar    manda para a Fila de Aprovação
+//  DELETE /api/portal/edicoes/:alvo/:id           descarta a edição
+// ═══════════════════════════════════════════════════════════════════════════
+
+const multer = require('multer');
+const umaCapa = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 3 },
+}).single('arquivo');
+
+function comCapa(req, res, next) {
+  umaCapa(req, res, (err) => {
+    if (!err) return next();
+    const grande = err.code === 'LIMIT_FILE_SIZE';
+    res.status(grande ? 413 : 400).json({ error: grande ? 'Capa grande demais (máximo de 5 MB).' : err.message });
+  });
+}
+
+function erroDaEdicao(status, mensagem) {
+  const e = new Error(mensagem);
+  e.status = status;
+  return e;
+}
+
+/**
+ * Obra ou capítulo do dono, no ar, que usa a edição com aprovação. Descartar
+ * vale mesmo se o alvo saiu do ar depois (`exigirNoAr: false`): a edição não
+ * fica presa.
+ */
+async function alvoDaEdicao(req, { exigirNoAr = true } = {}) {
+  const { alvo, id } = req.params;
+  if (alvo === 'obras') {
+    const series = await serieDoDono(id, req.portalChannelIds);
+    if (!series) throw erroDaEdicao(404, 'Obra não encontrada.');
+    if (exigirNoAr && !series.isPublished) {
+      throw erroDaEdicao(400, 'Esta obra ainda não está no ar. Em rascunho, edite direto; enviada para aprovação, aguarde a revisão.');
+    }
+    const doc = series.toObject();
+    return { alvo: 'obra', doc, series: doc };
+  }
+  if (alvo === 'episodios') {
+    const achado = await episodioDoDono(id, req.portalChannelIds);
+    if (!achado) throw erroDaEdicao(404, 'Capítulo não encontrado.');
+    const doc = achado.episode.toObject();
+    if (exigirNoAr && doc.status !== 'published') throw erroDaEdicao(400, 'Este capítulo ainda não está no ar. Em rascunho, edite direto.');
+    if (!edicaoPublicada.episodioUsaEdicao(achado.series)) {
+      throw erroDaEdicao(400, 'Capítulo de quadrinhos no ar se edita pela grade de painéis.');
+    }
+    return { alvo: 'episodio', doc, series: achado.series };
+  }
+  throw erroDaEdicao(404, 'Não encontrado.');
+}
+
+function responderErroDaEdicao(res, err, contexto) {
+  if (err.status) return res.status(err.status).json({ error: err.message });
+  if (responderCastError(err, res, 'Não encontrado.')) return;
+  logger.error(`[Portal] ${contexto}`, err);
+  res.status(500).json({ error: 'Erro ao tratar a edição.' });
+}
+
+router.get('/series/:id/edicoes', requireCanalDoUsuario, async (req, res) => {
+  try {
+    const series = await serieDoDono(req.params.id, req.portalChannelIds);
+    if (!series) return res.status(404).json({ error: 'Série não encontrada.' });
+    res.json({ edicoes: await edicaoPublicada.listarDaObra(series._id) });
+  } catch (err) {
+    responderErroDaEdicao(res, err, 'GET /series/:id/edicoes');
+  }
+});
+
+router.put('/edicoes/:alvo/:id', requireCanalDoUsuario, async (req, res) => {
+  try {
+    const a = await alvoDaEdicao(req);
+    const campos = {};
+    if (req.body && 'title' in req.body) campos.title = req.body.title;
+    if (req.body && 'description' in req.body) campos.description = req.body.description;
+    res.json({ edicao: await edicaoPublicada.salvarTexto({ ...a, user: req.user, campos }) });
+  } catch (err) {
+    responderErroDaEdicao(res, err, 'PUT /edicoes/:alvo/:id');
+  }
+});
+
+router.put('/edicoes/:alvo/:id/capa', requireCanalDoUsuario, comCapa, async (req, res) => {
+  try {
+    const a = await alvoDaEdicao(req);
+    res.json({ edicao: await edicaoPublicada.salvarCapaPrincipal({ ...a, user: req.user, buffer: req.file?.buffer }) });
+  } catch (err) {
+    responderErroDaEdicao(res, err, 'PUT /edicoes/:alvo/:id/capa');
+  }
+});
+
+router.delete('/edicoes/:alvo/:id/capa', requireCanalDoUsuario, async (req, res) => {
+  try {
+    const a = await alvoDaEdicao(req);
+    res.json({ edicao: await edicaoPublicada.desfazerCapaPrincipal(a) });
+  } catch (err) {
+    responderErroDaEdicao(res, err, 'DELETE /edicoes/:alvo/:id/capa');
+  }
+});
+
+router.post('/edicoes/:alvo/:id/enviar', requireCanalDoUsuario, async (req, res) => {
+  try {
+    const a = await alvoDaEdicao(req);
+    res.json({ edicao: await edicaoPublicada.enviar(a) });
+  } catch (err) {
+    responderErroDaEdicao(res, err, 'POST /edicoes/:alvo/:id/enviar');
+  }
+});
+
+router.delete('/edicoes/:alvo/:id', requireCanalDoUsuario, async (req, res) => {
+  try {
+    const a = await alvoDaEdicao(req, { exigirNoAr: false });
+    res.json(await edicaoPublicada.descartar(a));
+  } catch (err) {
+    responderErroDaEdicao(res, err, 'DELETE /edicoes/:alvo/:id');
   }
 });
 

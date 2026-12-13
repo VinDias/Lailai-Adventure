@@ -101,6 +101,34 @@ Os 12 foram aprovados.
 | `6615c15` | 2026-03-12 | fix: use _id for Series (MongoDB) and deduplicate Stripe customers | `tests/backend/paymentCheckout.test.js` | coberto-novo | medio |
 | `2f30192` | 2026-03-12 | fix: optional chaining on req.cookies in verifyToken to prevent 500 on payment routes | `tests/backend/paymentCheckout.test.js` | coberto-novo | alto |
 
+## 13/12/2026: o Desfazer fora do quadro do idioma, no celular (fase 8, frente 1)
+
+**Não voltou: apareceu agora**, na conferência das telas da edição pelo autor
+em 360, 390, 768 e 1280 px (Chromium do Playwright, dados de teste locais;
+capturas em `~/projects/lorfrux/docs/fase8-capturas-2026-12-13/`). Na janela
+"Legendas e capas por idioma" (e "Capas por idioma"), com uma mudança
+pendente na edição de item no ar, a linha do idioma tem o texto "Nova,
+aguardando aprovação", Trocar e Desfazer, e não quebrava: em 360 px o
+Desfazer era cortado pela borda da janela; em 390 px saía do quadro do
+idioma. Na linha da capa com a capa nova, Trocar também saía.
+
+**O conserto.** `components/MidiaPorIdioma.tsx`: a linha pode quebrar
+(`flex-wrap`) e os botões ficam num grupo à direita (`ml-auto`), que desce
+junto quando não cabe. Do tablet para cima a linha segue numa só, como era.
+
+**O teste.** `tests/frontend/midiaPorIdioma.test.tsx`, _com mudança
+pendente, a linha quebra e Trocar e Desfazer ficam juntos à direita_.
+jsdom não mede tela: o pino confere as classes; falha com o componente
+antigo (provado numa cópia no scratchpad: `Expected the element to have
+class: flex-wrap`). A medida em pixels é a do roteiro de capturas, que
+apontou os botões fora do quadro antes (360 e 390 px) e nenhum depois.
+
+**O que ficou como estava (não é da frente 1).** O painel do admin não é
+feito para celular: em 360 e 390 px a barra lateral fixa ocupa a tela e a
+Fila de Aprovação fica sem largura (já era assim antes da fase 8, em todas
+as abas do admin). No Meu Estúdio, em 360 px, a aba "Mensagens" encosta na
+borda (a barra de abas não quebra nem rola).
+
 ## Retorno do cliente em 27/11/2026 (branch `fix/retorno-vin-27-11`)
 
 Cinco apontamentos do Vin depois da publicacao da frente A (99, 27/11, 18:17 a 19:14). Um commit por item.
@@ -292,6 +320,95 @@ tentam de novo sozinhos (erro visivel, "Tentar de novo" continua). (c) O
 servidor repassa ao Bunny sem prazo proprio (o `fetch` do Node espera ate 5
 minutos); o nginx corta em 60 s e a tela tenta de novo. (d) Falha ao ler os
 limites (`GET /config`) deixa o modal so com o erro; fechar e abrir resolve.
+
+## 13/12/2026: o cadastro do anúncio que escondia o motivo da recusa (garantia A5, fase 8)
+
+**Não voltou: nunca tinha sido consertado.** O `handleSaveAd` do
+`AdminDashboard` caía num `catch` sem variável e mostrava sempre "Erro ao
+salvar anúncio.", com o servidor dizendo o porquê (`{ error }` do 400). É a
+hipótese dos "links" do retorno de 11/12 (plano da fase 8, garantia A5). O
+conserto veio junto com o vídeo do anúncio (branch `feat/fase8-video-anuncio`),
+porque ali o servidor passa a recusar por mais motivos (vídeo de 12 s,
+horizontal, conversão que falhou).
+
+**O conserto.** O erro aparece como "Erro ao salvar anúncio: <motivo do
+servidor>". `routes/ads.js` responde com o motivo (título vazio, sem imagem e
+sem vídeo, vídeo recusado).
+
+**O teste.** `tests/frontend/videoAnuncio.test.tsx`, _o servidor recusa: o
+motivo aparece_. Provado numa cópia no scratchpad com o `catch` antigo de
+volta: falha. As outras regras do vídeo do anúncio (50 MB, formato, 10 s,
+9:16, rotação, falha na conversão, banner sem vídeo, anúncio sem vídeo igual,
+teto de 720x1280, aviso fora de ordem) passaram pela mesma prova, 18 defeitos
+reintroduzidos, 18 testes falhando.
+
+## 13/12/2026: revisão separada do vídeo do anúncio (fase 8): a troca que apagava o vídeo que tocava
+
+**Não voltou: achado antes de ir ao ar.** Um revisor que não viu a
+implementação recebeu o diff e o escopo e provou, numa cópia:
+
+1. **A troca apagava o vídeo que tocava.** Anúncio com o vídeo V1 tocando; o
+   admin envia V2 e salva com V2 ainda convertendo: o PUT apagava V1 do Bunny
+   na hora. Se V2 fosse recusado depois (um MKV de 14 s, que o navegador não
+   mede), o anúncio ficava sem vídeo nenhum. Conserto: com vídeo tocando (o
+   enviado, pronto, ou o endereço antigo digitado), a troca só se salva com o
+   novo pronto (`conferirTroca`, 409). Na tela o salvar espera, com o aviso,
+   e há "Voltar ao vídeo salvo". O endereço antigo também não some mais do
+   formulário ao escolher um vídeo.
+2. **Falha do Bunny ao apagar sumia com o registro.** O registro saía antes e
+   o erro do Bunny só ia ao log: vídeo no Bunny para sempre, sem registro, com
+   o admin vendo sucesso. Agora é Bunny primeiro, registro depois; a falha
+   deixa o registro (`tentouApagarEm`) e a varredura tenta de novo; o descarte
+   responde 502. Recusado e com erro marcam `foraDoBunny`.
+3. **A limpeza de órfãos parava com 20 vídeos em uso.** A consulta pegava 20
+   vídeos antigos sem tirar os que estão em anúncio. Agora tira na própria
+   consulta (`$nin`), e quem falhou vai para o fim da fila.
+4. **Vídeo vazio no Bunny sem registro** quando a gravação falhava depois do
+   `createVideo`: agora sai do Bunny.
+5. **Vídeo que ninguém mediu virava pronto.** Sem a medida da tela (MKV) e com
+   o Bunny devolvendo 0, nenhum limite era conferido. Agora é recusado com o
+   motivo.
+6. **A lista do admin ficava presa no Bunny lento.** O `fetch` não tinha prazo
+   (espera até 5 min; o nginx corta em 60 s). Agora são 15 s por chamada em
+   `utils/bunnyStream.js`, o que vale também para o vídeo do autor.
+7. **Webhook perdido deixava o anúncio sem o vídeo** até alguém abrir a aba
+   Anúncios (o site só lê o banco). A varredura de 10 em 10 min
+   (`varrerVideos`, ligada no `server.js`) confere o vídeo sem notícia há
+   2 min e faz a limpeza. A limpeza saiu do pedido de envio, onde prendia o
+   pedido.
+8. Na lista, o motivo da recusa fica à vista (o tooltip não aparece em tela de
+   toque). A prévia que não abre avisa, e "Vídeo pronto" diz que as medidas
+   são do original.
+
+**Os testes.** Os describes "revisão: ..." de
+`tests/backend/videoAnuncio.test.js` e os testes "revisão: ..." de
+`tests/frontend/videoAnuncio.test.tsx`. Vieram junto os testes que faltavam: o
+revisor reintroduziu 11 defeitos e 7 passaram sem nenhum teste falhar. Agora
+há teste para a consulta do estado só pelo admin, a edição com vídeo recusado,
+o vídeo usado por dois anúncios, o estado final que não volta atrás, o
+intervalo entre consultas, o JSON do Bunny lido pelo cliente de verdade, a
+consulta manual `video-status` e a leitura real das medidas no navegador.
+
+**Prova.** O script `mutacoes-revisao.py` do scratchpad, numa cópia: as 18
+mutações da primeira rodada e mais 29 (consertos e testes que faltavam), cada
+uma passando sem o defeito e falhando com ele.
+
+**Olhado e NÃO mexido.**
+- (a) O ramo de EPISÓDIO do webhook (`BUNNY_STATUS_MAP` em
+  `routes/bunnyWebhook.js`, `ESTADO_POR_STATUS` em
+  `services/videoAutorService.js`) aplica o número do webhook a um mapa da
+  numeração do objeto. No experimento do revisor, o 4 ("uma resolução pronta")
+  publica e o 3 ("pronto"), que vem depois, devolve a 'processing'. É anterior
+  à fase 8 e fora do escopo; conferir a ordem real nos logs de produção antes
+  de mexer.
+- (b) Tolerâncias: 10,5 s na tela e 11 s depois da conversão (o `length` do
+  Bunny é inteiro).
+- (c) Os 50 MB são o tamanho declarado: o servidor não mede o que sobe pelo
+  TUS (só o admin envia).
+- (d) A biblioteca segue gerando as resoluções acima de 720p (é a mesma dos
+  episódios); o teto é do player.
+- (e) Corrida de milissegundos entre salvar e descartar.
+- (f) "Convertendo" não tem prazo máximo além da varredura.
 
 ## 27/11/2026: o autor barrado por megabytes (limite de 20 MB por episodio como padrao)
 

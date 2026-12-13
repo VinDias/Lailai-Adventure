@@ -28,6 +28,8 @@ const RevisaoEpisodio = require('../models/RevisaoEpisodio');
 const revisaoService = require('../services/revisaoEpisodioService');
 // Fase 7, frente A, item 10: obras de V-Show e Anicom passam pela mesma fila.
 const videoAutor = require('../services/videoAutorService');
+// Fase 8, item 1: edição de obra no ar e de capítulo de vídeo no ar.
+const edicaoPublicada = require('../services/edicaoPublicadaService');
 const { responderCastError } = require('../utils/routeErrors');
 
 const REF_TIPOS = ['series', 'episode'];
@@ -302,7 +304,17 @@ router.get('/aprovacoes', verifyToken, requireAdmin, async (req, res) => {
       logger.error('[AdminPortal] edições de publicados indisponíveis na fila de aprovação', err && err.message);
     }
 
-    const itens = [...itensSerie, ...itensEpisodio, ...itensRevisao]
+    // Fase 8, item 1: edições de obra no ar e de capítulo de vídeo no ar
+    // (`tipo: 'edicao'`, `id` = id da obra ou do capítulo, `alvo` diz qual),
+    // com o antes e o depois de cada campo. Mesmo isolamento do bloco acima.
+    let itensEdicao = [];
+    try {
+      itensEdicao = await edicaoPublicada.itensDaFila();
+    } catch (err) {
+      logger.error('[AdminPortal] edições de obra no ar indisponíveis na fila de aprovação', err && err.message);
+    }
+
+    const itens = [...itensSerie, ...itensEpisodio, ...itensRevisao, ...itensEdicao]
       .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
 
     res.json({ itens, naoClassificadas, curadoria });
@@ -437,6 +449,38 @@ router.post('/aprovacoes/revisoes/:id/aprovar', verifyToken, requireAdmin, async
     if (err.status) return res.status(err.status).json({ error: err.message });
     if (responderCastError(err, res, 'Edição não encontrada.')) return;
     logger.error('[AdminPortal] POST /aprovacoes/revisoes/:id/aprovar', err);
+    res.status(500).json({ error: 'Erro ao aprovar a edição.' });
+  }
+});
+
+// POST /api/admin/aprovacoes/edicoes/:id/aprovar — aprova a edição de uma
+// obra no ar ou de um capítulo de vídeo no ar (Fase 8, item 1): só os campos
+// que o autor mudou vão ao ar, de uma vez; capas e legendas por idioma que
+// saíram são apagadas do Bunny. Sem aviso de capítulo novo (R7).
+router.post('/aprovacoes/edicoes/:id/aprovar', verifyToken, requireAdmin, async (req, res) => {
+  try {
+    const r = await edicaoPublicada.aprovar(req.params.id);
+    await AdminLog.create({
+      adminId: req.user.id,
+      action: 'APROVAR_EDICAO_PUBLICADA',
+      targetId: r.id,
+      details: {
+        alvo: r.alvo,
+        title: r.doc && r.doc.title,
+        seriesId: r.seriesId,
+        campos: [
+          ...['title', 'description', 'capa'].filter(k => r.mudancas[k] !== undefined),
+          ...Object.keys(r.mudancas.capas).map(l => `capa-${l}`),
+          ...Object.keys(r.mudancas.legendas).map(l => `legenda-${l}`),
+        ],
+        apagadosDoBunny: r.apagadosDoBunny,
+      },
+    });
+    res.json(r);
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    if (responderCastError(err, res, 'Edição não encontrada.')) return;
+    logger.error('[AdminPortal] POST /aprovacoes/edicoes/:id/aprovar', err);
     res.status(500).json({ error: 'Erro ao aprovar a edição.' });
   }
 });
@@ -601,6 +645,19 @@ router.post('/aprovacoes/:tipo/:id/devolver', verifyToken, requireAdmin, async (
         details: { texto: String(req.body.texto).trim(), canalId: r.canalId },
       });
       return res.json({ success: true, mensagem: r.mensagem, revisao: r.revisao });
+    }
+
+    // Fase 8, item 1: devolver a edição de obra no ar ou de capítulo de vídeo
+    // no ar. Volta para o autor com o motivo; nada muda no ar.
+    if (tipo === 'edicao' || tipo === 'edicoes') {
+      const r = await edicaoPublicada.devolver(id, req.body.texto, req.user.id);
+      await AdminLog.create({
+        adminId: req.user.id,
+        action: 'DEVOLVER_EDICAO_PUBLICADA',
+        targetId: String(id),
+        details: { alvo: r.edicao.alvo, texto: String(req.body.texto).trim(), canalId: r.canalId },
+      });
+      return res.json({ success: true, mensagem: r.mensagem, edicao: r.edicao });
     }
 
     if (!REF_TIPOS.includes(tipo)) {
