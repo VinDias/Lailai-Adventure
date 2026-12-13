@@ -193,7 +193,7 @@ const CanaisPanel: React.FC = () => {
 
   return (
     <div className="max-w-5xl animate-apple">
-      <h2 className="text-4xl font-black tracking-tighter mb-8 flex items-center gap-3">
+      <h2 className="text-2xl sm:text-4xl font-black tracking-tighter mb-8 flex items-center gap-3">
         <Users size={32} className="text-rose-500" /> Canais
       </h2>
 
@@ -226,8 +226,8 @@ const CanaisPanel: React.FC = () => {
         {criarMsg && <p className={`text-xs font-bold mt-2 ${criarMsg.erro ? 'text-rose-500' : 'text-emerald-400'}`}>{criarMsg.texto}</p>}
       </div>
 
-      <div className="flex gap-8 items-start">
-        <div className="w-72 shrink-0 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden">
+      <div className="flex flex-col gap-8 md:flex-row md:items-start">
+        <div className="w-full md:w-72 shrink-0 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden">
           {loading ? (
             <div className="p-8 text-center text-zinc-600 text-xs font-black uppercase tracking-widest">Carregando...</div>
           ) : channels.length === 0 ? (

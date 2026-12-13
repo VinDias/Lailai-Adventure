@@ -127,7 +127,8 @@ apontou os botões fora do quadro antes (360 e 390 px) e nenhum depois.
 feito para celular: em 360 e 390 px a barra lateral fixa ocupa a tela e a
 Fila de Aprovação fica sem largura (já era assim antes da fase 8, em todas
 as abas do admin). No Meu Estúdio, em 360 px, a aba "Mensagens" encosta na
-borda (a barra de abas não quebra nem rola).
+borda (a barra de abas não quebra nem rola). Resolvido no mesmo dia, na seção
+_o painel admin sem largura no celular_, abaixo.
 
 ## Retorno do cliente em 27/11/2026 (branch `fix/retorno-vin-27-11`)
 
@@ -409,6 +410,67 @@ uma passando sem o defeito e falhando com ele.
   episódios); o teto é do player.
 - (e) Corrida de milissegundos entre salvar e descartar.
 - (f) "Convertendo" não tem prazo máximo além da varredura.
+
+## 13/12/2026: o painel admin sem largura no celular
+
+**Não voltou: nunca tinha sido consertado.** A seção do Desfazer (acima) já
+anotava, em "o que ficou como estava", que o painel do admin não era feito
+para celular. Medido em 13/12 no Chromium do Playwright (dados de teste
+locais; capturas em
+`~/projects/lorfrux/docs/fase8-capturas-2026-12-13/admin-celular/antes`): o
+menu lateral tinha 256 px fixos (`w-64`) e o painel `p-12`, então em 360 px
+sobravam 104 px de largura (134 em 390). A Fila de Aprovação ficava com 0 px
+no "antes e depois" da edição, Aprovar e Devolver saíam da janela, todas as
+abas rolavam para o lado (de 157 a 601 px dentro de 104), as janelas (`p-10`)
+comiam 80 dos 360 px e, no Meu Estúdio, a aba Mensagens terminava em 379 px de
+360 e a página inteira rolava para o lado. O roteiro achou 28 problemas em 360
+px, 21 em 390, 3 em 768 e 0 em 1280.
+
+**O conserto.** Só classes do Tailwind, sem biblioteca nova. Abaixo de `md`
+(768 px) o menu vira uma faixa no topo (logo e título em cima; links e Sair
+numa linha que rola para o lado); do tablet para cima volta a lateral de 256
+px. O painel passa de `p-12` para `p-4 md:p-12`; cartões, linhas e janelas
+voltam ao que eram a partir de `sm` (640 px).
+- `components/Admin/AdminDashboard.tsx`: o menu e o painel acima, títulos
+  `text-2xl sm:text-4xl`, linhas de séries, episódios, anúncios e usuários que
+  quebram de linha, as sete janelas com `p-3 sm:p-6` no fundo e `p-5 sm:p-10`
+  na caixa, datas do anúncio empilhadas abaixo de 400 px.
+- `components/Admin/AprovacoesPanel.tsx`: cartão em coluna, antes e depois em
+  duas colunas com o rótulo em cima, botões que quebram de linha, janela de
+  devolver com `max-h-[90vh] overflow-y-auto`.
+- `CuradoriaPanel`, `CanaisPanel`, `RoyaltiesPanel` e `AdsReport`: o mesmo
+  molde (tabelas que rolam para o lado dentro do cartão em vez de serem
+  cortadas; relatório de anúncios com o título em cima e os números embaixo).
+- `components/PortalEstudio.tsx`: abas do Meu Estúdio com `flex-wrap` e margem
+  de 16 px.
+
+**O teste.** `tests/frontend/adminCelular.test.tsx` (17 testes: menu, Fila,
+Anúncios, Meu Estúdio e as outras abas). Pina as classes do celular e que
+nenhuma classe "só de computador" (`w-64`, `p-12`, `p-10`, `border-r`,
+`mt-auto`, `grid-cols-[6rem_1fr_1fr]`...) voltou solta, sem o prefixo que a
+limita ao tablet para cima. jsdom não mede tela (mesmo recurso de _linha do
+idioma no celular_, acima). Provado numa cópia do código de antes (commit
+62809b1) numa pasta nova do scratchpad: os 17 falham (por exemplo `Expected the
+element to have class: flex-col md:flex-row`, `Received: flex h-full ...`) e
+os 17 passam com o conserto. A medida em pixels fica fora da suíte: depois do
+conserto, 0 problemas em 360 e 390 px (e em 390 px no WebKit, o motor do
+Safari); em 768 e 1280 px, 3342 elementos tiveram a caixa comparada (x, y,
+largura, altura) com o antes e nenhum mudou, e 24 das 27 imagens saem iguais
+pixel a pixel (as 3 diferentes só mudam o serrilhado do texto dentro das duas
+janelas que ganharam `max-h-[90vh] overflow-y-auto`: devolver, na Fila, e
+remover, na Curadoria).
+
+**O que ficou como estava.**
+- Fila em 768 px: o cartão com três botões (Aprovar, Ler episódio, Devolver)
+  passa 89 px do painel de 512 px e o Devolver sai para a direita (o painel
+  rola para o lado). É de antes e foi mantido de propósito, porque o pedido
+  era 768 igual ao de hoje. Trocar `md:flex-nowrap` por `lg:flex-nowrap` na
+  linha dos botões do `AprovacoesPanel` resolve, mas muda o 768.
+- Tabelas de Royalties: no celular rolam para o lado dentro do cartão, não
+  foram redesenhadas.
+- A faixa do menu não rola sozinha até o link ativo quando a aba muda por
+  fora dela (o título da tela diz onde se está).
+- Sem aparelho de verdade: teclado do iOS e área segura do aplicativo (TWA).
 
 ## 27/11/2026: o autor barrado por megabytes (limite de 20 MB por episodio como padrao)
 

@@ -53,8 +53,8 @@ const DiferencasDaEdicao: React.FC<{ id: string; mudancas: MudancaEdicao[] }> = 
         return <span className="text-xs text-[var(--text-color)] whitespace-pre-line break-words">{valor || '(vazio)'}</span>;
       };
       return (
-        <div key={`${m.campo}-${m.idioma ?? ''}`} className="grid grid-cols-[6rem_1fr_1fr] gap-3 items-start text-xs">
-          <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500 pt-0.5">{rotulo}</span>
+        <div key={`${m.campo}-${m.idioma ?? ''}`} className="grid grid-cols-2 sm:grid-cols-[6rem_1fr_1fr] gap-3 items-start text-xs">
+          <span className="col-span-2 sm:col-span-1 text-[10px] font-black uppercase tracking-widest text-zinc-500 pt-0.5">{rotulo}</span>
           <div><span className="block text-[9px] font-black uppercase tracking-widest text-zinc-600 mb-1">No ar</span>{lado(m.antes, 'antes')}</div>
           <div><span className="block text-[9px] font-black uppercase tracking-widest text-amber-500 mb-1">Depois</span>{lado(m.depois, 'depois')}</div>
         </div>
@@ -212,7 +212,7 @@ const AprovacoesPanel: React.FC<AprovacoesPanelProps> = ({ onCountChange, onNaoC
 
   return (
     <div className="max-w-4xl animate-apple">
-      <h2 className="text-4xl font-black tracking-tighter mb-8 flex items-center gap-3">
+      <h2 className="text-2xl sm:text-4xl font-black tracking-tighter mb-8 flex items-center gap-3">
         <ClipboardCheck size={32} className="text-rose-500" /> Fila de Aprovação
       </h2>
 
@@ -240,7 +240,7 @@ const AprovacoesPanel: React.FC<AprovacoesPanelProps> = ({ onCountChange, onNaoC
             const ocupado = busyKey === k;
 
             return (
-              <div key={k} className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-6 flex gap-6">
+              <div key={k} className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row gap-4 sm:gap-6">
                 <div className="w-20 h-28 bg-black rounded-2xl overflow-hidden shrink-0">
                   <ImageWithFallback src={preview ?? undefined} className="w-full h-full object-cover" alt={it.title} />
                 </div>
@@ -339,7 +339,7 @@ const AprovacoesPanel: React.FC<AprovacoesPanelProps> = ({ onCountChange, onNaoC
                   )}
                   {erroPorItem[k] && <p className="text-rose-500 text-xs font-bold mt-3">{erroPorItem[k]}</p>}
 
-                  <div className="flex gap-3 mt-4">
+                  <div className="flex flex-wrap gap-3 mt-4 md:flex-nowrap">
                     <button
                       onClick={() => handleAprovar(it)}
                       disabled={!podeAprovar || ocupado}
@@ -409,8 +409,8 @@ const AprovacoesPanel: React.FC<AprovacoesPanelProps> = ({ onCountChange, onNaoC
       )}
 
       {devolverAlvo && (
-        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-6">
-          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-10 w-full max-w-lg">
+        <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-[var(--card-bg)] rounded-[2.5rem] border border-[var(--border-color)] p-5 sm:p-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-2xl font-black tracking-tighter">Devolver — {devolverAlvo.title}</h3>
               <button onClick={() => setDevolverAlvo(null)} className="text-zinc-500 hover:text-white transition-all"><X size={24} /></button>
