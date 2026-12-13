@@ -9,11 +9,17 @@
  *   decide isso é o cliente (utils/capaPorIdioma.ts).
  *
  * Regras:
- * - Quem mexe: admin em qualquer um; o dono do canal só em rascunho NÃO
- *   enviado (mesma guarda do envio da pasta). Episódio ou obra no ar: o
- *   autor não troca (403), pede ao moderador. Quem não é dono recebe 404.
- *   A guarda vai DENTRO do update, para um "Enviar para aprovação" feito no
- *   meio do caminho não ser atropelado.
+ * - Quem mexe: admin em qualquer um, direto; o dono do canal direto só em
+ *   rascunho NÃO enviado (mesma guarda do envio da pasta). Quem não é dono
+ *   recebe 404. A guarda vai DENTRO do update, para um "Enviar para
+ *   aprovação" feito no meio do caminho não ser atropelado.
+ * - Fase 8, item 1: obra NO AR e capítulo NO AR de obra de vídeo (V-Show,
+ *   Anicom): o dono troca, mas a troca vai para a edição pendente
+ *   (services/edicaoPublicadaService.js) e só vai ao ar quando o moderador
+ *   aprovar; o que está no ar não muda até lá. Remover, ali, marca a remoção
+ *   (ou desfaz a mudança pendente daquele idioma). Edição em análise: 403.
+ *   Enviado para aprovação (rascunho na fila) e capítulo de quadrinhos no ar
+ *   continuam 403, como antes.
  * - Um update por idioma, nunca a lista inteira: duas legendas enviadas ao
  *   mesmo tempo não se perdem.
  * - Nome novo a cada envio (o CDN nunca serve o arquivo antigo) e o arquivo
@@ -30,6 +36,7 @@ const logger = require('../utils/logger');
 const { isAdminUser } = require('../utils/ownership');
 const { toSlug } = require('../utils/slug');
 const envio = require('./envioEpisodioService');
+const edicao = require('./edicaoPublicadaService');
 
 const IDIOMAS = ['pt', 'en', 'es', 'zh'];
 const LEGENDA_MAX_BYTES = 1024 * 1024; // 1 MB: um filme inteiro cabe em ~200 KB
@@ -92,7 +99,7 @@ async function acharEpisodio(episodeId) {
 
 async function acharObra(seriesId) {
   try {
-    return await Series.findById(seriesId).select('title channelId isPublished submittedAt').lean();
+    return await Series.findById(seriesId).select('title channelId isPublished submittedAt content_type coverByLang').lean();
   } catch (e) {
     if (e.name === 'CastError') return null;
     throw e;
@@ -106,6 +113,10 @@ async function alvoDoEpisodio(user, episodeId) {
   if (!episode || !series) throw erro(404, 'Episódio não encontrado.');
   if (isAdminUser(user)) return { episode, series, guarda: {} };
   if (!(await ehDonoDaObra(user, series))) throw erro(404, 'Episódio não encontrado.');
+  if (episode.status === 'published' && edicao.episodioUsaEdicao(series)) {
+    if (await edicao.emAnalise(episode._id)) throw erro(403, edicao.MSG_EM_ANALISE.episodio);
+    return { episode, series, emEdicao: true };
+  }
   if (episode.status !== 'draft' || episode.submittedAt) {
     throw erro(403, 'Episódio no ar ou em análise: peça ao moderador para trocar a legenda ou a capa.');
   }
@@ -117,10 +128,27 @@ async function alvoDaObra(user, seriesId) {
   if (!series) throw erro(404, 'Obra não encontrada.');
   if (isAdminUser(user)) return { series, guarda: {} };
   if (!(await ehDonoDaObra(user, series))) throw erro(404, 'Obra não encontrada.');
-  if (series.isPublished || series.submittedAt) {
+  if (series.isPublished) {
+    if (await edicao.emAnalise(series._id)) throw erro(403, edicao.MSG_EM_ANALISE.obra);
+    return { series, emEdicao: true };
+  }
+  if (series.submittedAt) {
     throw erro(403, 'Obra no ar ou em análise: peça ao moderador para trocar a capa.');
   }
   return { series, guarda: { isPublished: false, submittedAt: null } };
+}
+
+/**
+ * Arquivo por idioma já no Bunny vai para a edição pendente (obra ou capítulo
+ * no ar). Se a edição recusar (enviada no meio do caminho), o arquivo some.
+ */
+async function paraAEdicao({ user, alvo, doc, series, tipo, idioma: lang, valor, url }) {
+  try {
+    return await edicao.gravarPorIdioma({ alvo, doc, series, user, tipo, idioma: lang, valor });
+  } catch (e) {
+    await apagarSeNosso(url);
+    throw e;
+  }
 }
 
 function exigirBunny() {
@@ -181,6 +209,9 @@ async function salvarLegenda({ user, episodeId, idioma: lang, buffer }) {
   const caminho = `${envio.pastaDoEpisodio(alvo.series, alvo.episode, new mongoose.Types.ObjectId())}/legenda-${lang}.vtt`;
   const url = await subir(vtt, caminho, 'text/vtt; charset=utf-8');
   const nova = { language: lang, url, bytes: vtt.length };
+  if (alvo.emEdicao) {
+    return paraAEdicao({ user, alvo: 'episodio', doc: alvo.episode, series: alvo.series, tipo: 'legenda', idioma: lang, valor: { url, bytes: vtt.length }, url });
+  }
 
   // Troca no lugar; se ainda não há legenda deste idioma, acrescenta. O push
   // só casa se NENHUMA legenda do idioma existe: dois envios ao mesmo tempo
@@ -216,6 +247,10 @@ async function salvarLegenda({ user, episodeId, idioma: lang, buffer }) {
 async function removerLegenda({ user, episodeId, idioma: lang }) {
   idioma(lang);
   const alvo = await alvoDoEpisodio(user, episodeId);
+  if (alvo.emEdicao) {
+    const temNoAr = (alvo.episode.subtitles || []).some(s => s.language === lang);
+    return edicao.removerPorIdioma({ alvo: 'episodio', doc: alvo.episode, series: alvo.series, user, tipo: 'legenda', idioma: lang, temNoAr });
+  }
   const anterior = await Episode.findOneAndUpdate(
     { _id: alvo.episode._id, ...alvo.guarda, 'subtitles.language': lang },
     { $pull: { subtitles: { language: lang } } },
@@ -236,6 +271,9 @@ async function salvarCapaDoEpisodio({ user, episodeId, idioma: lang, buffer }) {
   exigirBunny();
   const caminho = `${envio.pastaDoEpisodio(alvo.series, alvo.episode, new mongoose.Types.ObjectId())}/capa-${lang}.${tipo === 'png' ? 'png' : 'jpg'}`;
   const url = await subir(buffer, caminho, tipo === 'png' ? 'image/png' : 'image/jpeg');
+  if (alvo.emEdicao) {
+    return paraAEdicao({ user, alvo: 'episodio', doc: alvo.episode, series: alvo.series, tipo: 'capa', idioma: lang, valor: url, url });
+  }
   const anterior = await Episode.findOneAndUpdate(
     { _id: alvo.episode._id, ...alvo.guarda },
     { $set: { [`thumbnailByLang.${lang}`]: url } },
@@ -252,6 +290,10 @@ async function salvarCapaDoEpisodio({ user, episodeId, idioma: lang, buffer }) {
 async function removerCapaDoEpisodio({ user, episodeId, idioma: lang }) {
   idioma(lang);
   const alvo = await alvoDoEpisodio(user, episodeId);
+  if (alvo.emEdicao) {
+    const temNoAr = !!(alvo.episode.thumbnailByLang && alvo.episode.thumbnailByLang[lang]);
+    return edicao.removerPorIdioma({ alvo: 'episodio', doc: alvo.episode, series: alvo.series, user, tipo: 'capa', idioma: lang, temNoAr });
+  }
   const anterior = await Episode.findOneAndUpdate(
     { _id: alvo.episode._id, ...alvo.guarda, [`thumbnailByLang.${lang}`]: { $nin: ['', null] } },
     { $set: { [`thumbnailByLang.${lang}`]: '' } },
@@ -269,6 +311,9 @@ async function salvarCapaDaObra({ user, seriesId, idioma: lang, buffer }) {
   exigirBunny();
   const caminho = `${pastaDaObra(alvo.series)}/capas/capa-${lang}-${sufixoUnico()}.${tipo === 'png' ? 'png' : 'jpg'}`;
   const url = await subir(buffer, caminho, tipo === 'png' ? 'image/png' : 'image/jpeg');
+  if (alvo.emEdicao) {
+    return paraAEdicao({ user, alvo: 'obra', doc: alvo.series, series: alvo.series, tipo: 'capa', idioma: lang, valor: url, url });
+  }
   const anterior = await Series.findOneAndUpdate(
     { _id: alvo.series._id, ...alvo.guarda },
     { $set: { [`coverByLang.${lang}`]: url } },
@@ -285,6 +330,10 @@ async function salvarCapaDaObra({ user, seriesId, idioma: lang, buffer }) {
 async function removerCapaDaObra({ user, seriesId, idioma: lang }) {
   idioma(lang);
   const alvo = await alvoDaObra(user, seriesId);
+  if (alvo.emEdicao) {
+    const temNoAr = !!(alvo.series.coverByLang && alvo.series.coverByLang[lang]);
+    return edicao.removerPorIdioma({ alvo: 'obra', doc: alvo.series, series: alvo.series, user, tipo: 'capa', idioma: lang, temNoAr });
+  }
   const anterior = await Series.findOneAndUpdate(
     { _id: alvo.series._id, ...alvo.guarda, [`coverByLang.${lang}`]: { $nin: ['', null] } },
     { $set: { [`coverByLang.${lang}`]: '' } },
@@ -298,6 +347,8 @@ async function removerCapaDaObra({ user, seriesId, idioma: lang }) {
 module.exports = {
   IDIOMAS, LEGENDA_MAX_BYTES, CAPA_MAX_BYTES,
   paraWebVtt,
+  // usados pela edição de publicado (services/edicaoPublicadaService.js)
+  conferirCapa, exigirBunny, subir, pastaDaObra, sufixoUnico,
   salvarLegenda, removerLegenda,
   salvarCapaDoEpisodio, removerCapaDoEpisodio,
   salvarCapaDaObra, removerCapaDaObra,

@@ -25,6 +25,29 @@ export interface RevisaoResumo {
   updatedAt?: string | null;
 }
 
+/**
+ * Edição de obra no ar ou de capítulo de vídeo no ar, à espera de aprovação
+ * (Fase 8, item 1; services/edicaoPublicadaService.js `resumo`). Campo
+ * ausente em `mudancas` = sem mudança; capa por idioma '' = remover.
+ */
+export interface EdicaoResumo {
+  alvo: 'obra' | 'episodio';
+  id: string;
+  seriesId: string;
+  status: 'editando' | 'enviada';
+  submittedAt: string | null;
+  devolucao: { motivo: string; em: string } | null;
+  mudancas: {
+    title?: string;
+    description?: string;
+    capa?: string;
+    capas: Partial<Record<'pt' | 'en' | 'es' | 'zh', string>>;
+    legendas: Partial<Record<'pt' | 'en' | 'es' | 'zh', { url?: string; bytes?: number | null; remover?: boolean }>>;
+  };
+  total: number;
+  updatedAt?: string | null;
+}
+
 /** Estado do vídeo que o autor enviou (services/videoAutorService.js `resumo`). */
 export interface EstadoVideoEpisodio {
   estado: 'sem-video' | 'enviando' | 'processando' | 'pronto' | 'erro';
@@ -1264,6 +1287,41 @@ class ApiService {
     return this.request<{ revisao: RevisaoResumo }>(`/portal/episodios/${episodeId}/revisao/enviar`, { method: 'POST' });
   }
 
+  // ─── Fase 8, item 1: edição de obra no ar e de capítulo de vídeo no ar ────
+  // Rotas em routes/portal.js (/api/portal/edicoes). `alvo` na URL: 'obras'
+  // ou 'episodios'. Capas e legendas por idioma da edição usam as rotas de
+  // sempre (enviarMidiaIdioma/removerMidiaIdioma), que devolvem `edicao`.
+  async getPortalEdicoes(seriesId: string) {
+    return this.request<{ edicoes: EdicaoResumo[] }>(`/portal/series/${seriesId}/edicoes`);
+  }
+
+  async salvarEdicaoTexto(alvo: 'obras' | 'episodios', id: string, campos: { title?: string; description?: string }) {
+    return this.request<{ edicao: EdicaoResumo }>(`/portal/edicoes/${alvo}/${id}`, { method: 'PUT', body: JSON.stringify(campos) });
+  }
+
+  async enviarCapaDaEdicao(alvo: 'obras' | 'episodios', id: string, file: File): Promise<{ edicao: EdicaoResumo }> {
+    const form = new FormData();
+    form.append('arquivo', file);
+    const response = await this.fetchAutenticado(`${API_URL}/portal/edicoes/${alvo}/${id}/capa`, { method: 'PUT', body: form });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error || `Erro ${response.status}`);
+    }
+    return response.json();
+  }
+
+  async desfazerCapaDaEdicao(alvo: 'obras' | 'episodios', id: string) {
+    return this.request<{ edicao: EdicaoResumo }>(`/portal/edicoes/${alvo}/${id}/capa`, { method: 'DELETE' });
+  }
+
+  async enviarEdicao(alvo: 'obras' | 'episodios', id: string) {
+    return this.request<{ edicao: EdicaoResumo }>(`/portal/edicoes/${alvo}/${id}/enviar`, { method: 'POST' });
+  }
+
+  async descartarEdicao(alvo: 'obras' | 'episodios', id: string) {
+    return this.request<{ descartada: boolean; apagadosDoBunny: number }>(`/portal/edicoes/${alvo}/${id}`, { method: 'DELETE' });
+  }
+
   // ─── Excluir capítulo e obra pelo autor (retorno do cliente em 27/11/2026) ──
   // Rotas DELETE em routes/portal.js. Em PUBLICADO o servidor exige o título
   // digitado (`confirmacao`): sem ele responde 400 com `exigeConfirmacao`.
@@ -1358,10 +1416,16 @@ class ApiService {
     return this.request<any>(`/admin/aprovacoes/revisoes/${id}/aprovar`, { method: 'POST' });
   }
 
+  // Fase 8, item 1: edição de obra no ar ou de capítulo de vídeo no ar
+  // (`tipo: 'edicao'`). Devolver usa a rota genérica, com tipo 'edicao'.
+  async aprovarEdicaoAdmin(id: string) {
+    return this.request<any>(`/admin/aprovacoes/edicoes/${id}/aprovar`, { method: 'POST' });
+  }
+
   // tipo aceita 'series' | 'episode' | 'episodes' (o backend normaliza o
   // plural — ver routes/adminPortal.js) — a UI sempre manda o `item.tipo`
   // devolvido por getAdminAprovacoes, que já é singular.
-  async devolverAprovacao(tipo: 'series' | 'episode' | 'episodes' | 'revisao', id: string, texto: string) {
+  async devolverAprovacao(tipo: 'series' | 'episode' | 'episodes' | 'revisao' | 'edicao', id: string, texto: string) {
     return this.request<{ success: boolean; mensagem: any }>(`/admin/aprovacoes/${tipo}/${id}/devolver`, {
       method: 'POST',
       body: JSON.stringify({ texto }),

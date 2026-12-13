@@ -17,11 +17,61 @@ import { NOME_BOTAO } from '../../utils/contentTypeLabels';
  * da fila + badge").
  */
 
+/**
+ * Fase 8, item 1: uma mudança da edição de obra no ar ou de capítulo de vídeo
+ * no ar (services/edicaoPublicadaService.js `itensDaFila`). `antes` é o que
+ * está no ar; `depois` null = remover (capa ou legenda por idioma).
+ */
+interface MudancaEdicao {
+  campo: 'title' | 'description' | 'capa' | 'capaIdioma' | 'legenda';
+  idioma?: string;
+  antes: string | null;
+  depois: string | null;
+}
+
+const NOME_DO_CAMPO: Record<MudancaEdicao['campo'], string> = {
+  title: 'Título', description: 'Sinopse', capa: 'Capa', capaIdioma: 'Capa', legenda: 'Legenda',
+};
+
+/** Antes e depois de cada campo da edição, para o moderador conferir. */
+const DiferencasDaEdicao: React.FC<{ id: string; mudancas: MudancaEdicao[] }> = ({ id, mudancas }) => (
+  <div data-testid={`aprovacao-mudancas-${id}`} className="mt-3 space-y-2">
+    {mudancas.map(m => {
+      const rotulo = `${NOME_DO_CAMPO[m.campo]}${m.idioma ? ` (${m.idioma.toUpperCase()})` : ''}`;
+      const imagem = m.campo === 'capa' || m.campo === 'capaIdioma';
+      const lado = (valor: string | null, qual: 'antes' | 'depois') => {
+        if (imagem) {
+          return valor
+            ? <ImageWithFallback src={valor} className="w-12 h-16 rounded-lg object-cover" alt={`${rotulo} ${qual}`} />
+            : <span className="text-[10px] text-zinc-500 font-bold">{qual === 'antes' ? (m.campo === 'capaIdioma' ? 'usa a original' : 'sem capa') : 'removida (volta a original)'}</span>;
+        }
+        if (m.campo === 'legenda') {
+          return valor
+            ? <a href={valor} target="_blank" rel="noreferrer" className="text-[10px] text-sky-400 font-bold underline">ver arquivo</a>
+            : <span className="text-[10px] text-zinc-500 font-bold">{qual === 'antes' ? 'sem legenda' : 'removida'}</span>;
+        }
+        return <span className="text-xs text-[var(--text-color)] whitespace-pre-line break-words">{valor || '(vazio)'}</span>;
+      };
+      return (
+        <div key={`${m.campo}-${m.idioma ?? ''}`} className="grid grid-cols-[6rem_1fr_1fr] gap-3 items-start text-xs">
+          <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500 pt-0.5">{rotulo}</span>
+          <div><span className="block text-[9px] font-black uppercase tracking-widest text-zinc-600 mb-1">No ar</span>{lado(m.antes, 'antes')}</div>
+          <div><span className="block text-[9px] font-black uppercase tracking-widest text-amber-500 mb-1">Depois</span>{lado(m.depois, 'depois')}</div>
+        </div>
+      );
+    })}
+  </div>
+);
+
 interface ItemAprovacao {
   // 'revisao' (frente A, item 7): edição de um episódio JÁ publicado; `id` é
   // o id do episódio, `panelCount` os painéis da edição e `panelCountNoAr` os
   // da versão que o leitor vê hoje.
-  tipo: 'series' | 'episode' | 'revisao';
+  // 'edicao' (fase 8, item 1): edição de obra no ar (`alvo: 'obra'`) ou de
+  // capítulo de vídeo no ar (`alvo: 'episodio'`); `id` é o id do alvo.
+  tipo: 'series' | 'episode' | 'revisao' | 'edicao';
+  alvo?: 'obra' | 'episodio';
+  mudancas?: MudancaEdicao[];
   id: string;
   title: string;
   description?: string | null;
@@ -127,6 +177,8 @@ const AprovacoesPanel: React.FC<AprovacoesPanelProps> = ({ onCountChange, onNaoC
         await api.aprovarSerieAdmin(it.id, { genre, tags, content_rating });
       } else if (it.tipo === 'revisao') {
         await api.aprovarRevisaoAdmin(it.id);
+      } else if (it.tipo === 'edicao') {
+        await api.aprovarEdicaoAdmin(it.id);
       } else {
         await api.aprovarEpisodioAdmin(it.id);
       }
@@ -196,7 +248,10 @@ const AprovacoesPanel: React.FC<AprovacoesPanelProps> = ({ onCountChange, onNaoC
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-rose-600/15 text-rose-400">
-                      {it.tipo === 'series' ? 'Série' : it.tipo === 'revisao' ? 'Edição de publicado' : 'Episódio'}
+                      {it.tipo === 'series' ? 'Série'
+                        : it.tipo === 'revisao' ? 'Edição de publicado'
+                        : it.tipo === 'edicao' ? (it.alvo === 'obra' ? 'Edição de obra no ar' : 'Edição de capítulo no ar')
+                        : 'Episódio'}
                     </span>
                     {ehDeVideo(it) && (
                       <span data-testid={`aprovacao-tipo-${it.id}`} className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-sky-600/15 text-sky-400">
@@ -218,9 +273,15 @@ const AprovacoesPanel: React.FC<AprovacoesPanelProps> = ({ onCountChange, onNaoC
                       Removida pela curadoria em {new Date(it.removidaPelaCuradoria.decisaoEm).toLocaleDateString('pt-BR')}{it.removidaPelaCuradoria.motivo ? ` — ${it.removidaPelaCuradoria.motivo}` : ''}
                     </p>
                   )}
-                  {it.tipo !== 'series' && it.serie && (
+                  {it.tipo !== 'series' && !(it.tipo === 'edicao' && it.alvo === 'obra') && it.serie && (
                     <p className="text-xs text-zinc-500 font-bold">Série: {it.serie.title} {it.serie.isPublished ? '(publicada)' : '(não publicada)'}</p>
                   )}
+                  {it.tipo === 'edicao' && (
+                    <p className="text-xs text-amber-500 font-bold mt-1">
+                      {it.alvo === 'obra' ? 'A obra já está no ar.' : 'O capítulo já está no ar.'} Aprovar troca só o que aparece abaixo, sem novo aviso de capítulo; devolver não muda nada no ar.
+                    </p>
+                  )}
+                  {it.tipo === 'edicao' && it.mudancas && <DiferencasDaEdicao id={it.id} mudancas={it.mudancas} />}
                   {it.tipo === 'revisao' && (
                     <p className="text-xs text-amber-500 font-bold mt-1">
                       O episódio já está no ar. Aprovar troca os painéis pelos desta edição, sem novo aviso de capítulo; devolver não muda nada no ar.
@@ -294,7 +355,7 @@ const AprovacoesPanel: React.FC<AprovacoesPanelProps> = ({ onCountChange, onNaoC
                         <Play size={14} /> Ver vídeo
                       </button>
                     )}
-                    {it.tipo !== 'series' && !ehDeVideo(it) && (
+                    {it.tipo !== 'series' && it.tipo !== 'edicao' && !ehDeVideo(it) && (
                       <button
                         onClick={() => setLendo(it)}
                         className="flex items-center gap-2 px-5 py-2.5 bg-white/5 border border-[var(--border-color)] rounded-xl text-xs font-black uppercase tracking-widest hover:bg-white/10 transition-all"
