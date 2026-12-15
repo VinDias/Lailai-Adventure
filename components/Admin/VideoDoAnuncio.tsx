@@ -235,7 +235,7 @@ const VideoDoAnuncio: React.FC<Props> = ({ salvo = null, videoNoAr, onMudar, env
     <div data-testid="anuncio-video-envio" className="space-y-2">
       <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block">Vídeo do anúncio (opcional)</label>
       <p className="text-[10px] text-zinc-500 font-bold">
-        Vertical 9:16, até {LIMITE_SEGUNDOS} segundos e até {LIMITE_MB} MB (MP4, MOV, WebM ou MKV). É convertido para H.264 em até 720x1280 e toca só no anúncio de tela cheia, que pode ser pulado. O banner do feed nunca toca vídeo: usa a imagem.
+        Vertical 9:16, até {LIMITE_SEGUNDOS} segundos e até {LIMITE_MB} MB (MP4, MOV, WebM ou MKV). É convertido para H.264 em até 720x1280 e toca só no anúncio de tela cheia, que pode ser pulado.
       </p>
 
       {etapa === 'conferindo' && <p role="status" className="text-xs font-bold text-zinc-400">Conferindo o vídeo...</p>}

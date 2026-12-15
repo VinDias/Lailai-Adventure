@@ -21,6 +21,9 @@ import GradePaineis from '../EnvioEpisodio/GradePaineis';
 import MidiaPorIdioma from '../MidiaPorIdioma';
 import VideoDoAnuncio from './VideoDoAnuncio';
 import type { MudancaDoVideo } from './VideoDoAnuncio';
+import { EscolhaDoFormato, PreviaDoAnuncio } from './FormatoDoAnuncio';
+import type { LugarDoAnuncio } from '../../utils/escolherAnuncio';
+import { DADOS_DO_FORMATO } from '../../shared/formatosAnuncio.mjs';
 import { precoParaCents, centsParaPreco, diaParaIso, isoParaDia } from '../../utils/bilheteForm';
 // Fonte ÚNICA dos 19 slugs do vocabulário fechado de tags (Fase 5 Bloco 2) —
 // o TagsChipInput (admin/fila) importa o MESMO JSON que o backend
@@ -257,7 +260,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const [editingAd, setEditingAd] = useState<any>(null);
   // `video_id`: vídeo enviado no cadastro (fase 8); `video_url`: o endereço
   // antigo digitado, que só aparece para ser tirado.
-  const [adForm, setAdForm] = useState<{ title: string; image_url: string; video_url: string; video_id: string | null; link_url: string; advertiser: string; tipo: 'terceiro' | 'promocao'; startsAt: string; endsAt: string }>({ title: '', image_url: '', video_url: '', video_id: null, link_url: '', advertiser: '', tipo: 'terceiro', startsAt: '', endsAt: '' });
+  const [adForm, setAdForm] = useState<{ title: string; image_url: string; video_url: string; video_id: string | null; link_url: string; advertiser: string; tipo: 'terceiro' | 'promocao'; formato: LugarDoAnuncio | ''; startsAt: string; endsAt: string }>({ title: '', image_url: '', video_url: '', video_id: null, link_url: '', advertiser: '', tipo: 'terceiro', formato: '', startsAt: '', endsAt: '' });
   const [savingAd, setSavingAd] = useState(false);
   const [adMsg, setAdMsg] = useState('');
   // Envio do vídeo em andamento (o salvar espera) e o vídeo que o anúncio tem salvo.
@@ -738,7 +741,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const openNewAd = () => {
     cancelar('anuncio');
     setEditingAd(null);
-    setAdForm({ title: '', image_url: '', video_url: '', video_id: null, link_url: '', advertiser: '', tipo: 'terceiro', startsAt: '', endsAt: '' });
+    setAdForm({ title: '', image_url: '', video_url: '', video_id: null, link_url: '', advertiser: '', tipo: 'terceiro', formato: '', startsAt: '', endsAt: '' });
     videoSalvoDoAnuncio.current = null;
     setVideoDoAnuncioOcupado(false);
     setAdMsg('');
@@ -752,6 +755,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
       title: ad.title, image_url: ad.image_url ?? '', video_url: ad.video_url ?? '', video_id: ad.video_id ?? null, link_url: ad.link_url ?? '',
       advertiser: ad.advertiser ?? '',
       tipo: ad.tipo === 'promocao' ? 'promocao' : 'terceiro',
+      // Antigo ainda sem formato: com vídeo só pode ser tela cheia; sem vídeo, o admin escolhe.
+      formato: ad.formato || (ad.video_id || ad.video_url ? 'tela_cheia' : ''),
       startsAt: ad.startsAt ? ad.startsAt.slice(0, 10) : '',
       endsAt: ad.endsAt ? ad.endsAt.slice(0, 10) : ''
     });
@@ -773,7 +778,24 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     // O endereço antigo digitado fica no formulário até salvar: se o vídeo
     // novo falhar ou sair, o anúncio volta a ele (ao salvar com vídeo, o
     // servidor tira o endereço).
-    setAdForm(f => ({ ...f, video_id: videoId }));
+    // Vídeo só toca na tela cheia: enviar um já escolhe o formato.
+    setAdForm(f => ({ ...f, video_id: videoId, formato: f.formato || (videoId ? 'tela_cheia' : '') }));
+  };
+
+  // O banner não tem vídeo: o enviado aqui e não salvo sai do Bunny, e o que o
+  // anúncio tinha salvo só sai ao salvar (voltar para Tela Cheia o devolve).
+  const aoMudarFormato = (formato: LugarDoAnuncio) => {
+    if (formato === adForm.formato) return;
+    if (formato === 'banner') {
+      const enviado = adForm.video_id;
+      if (enviado && enviado !== videoSalvoDoAnuncio.current) api.descartarVideoAnuncio(enviado).catch(() => {});
+      setVideoDoAnuncioOcupado(false);
+      setAdForm(f => ({ ...f, formato, video_id: null }));
+    } else if (adForm.formato === 'banner') {
+      setAdForm(f => ({ ...f, formato, video_id: videoSalvoDoAnuncio.current }));
+    } else {
+      setAdForm(f => ({ ...f, formato }));
+    }
   };
 
   const handleAdImageUpload = async (file: File) => {
@@ -794,7 +816,10 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     setAdMsg('');
     try {
       // Com vídeo enviado, o endereço antigo não vai (o vídeo o substitui).
-      const payload = { ...adForm, video_url: adForm.video_id ? '' : adForm.video_url, startsAt: adForm.startsAt || undefined, endsAt: adForm.endsAt || undefined };
+      // O banner não leva vídeo nenhum.
+      if (!adForm.formato) return;
+      const semEndereco = adForm.video_id || adForm.formato === 'banner';
+      const payload = { ...adForm, formato: adForm.formato, video_url: semEndereco ? '' : adForm.video_url, startsAt: adForm.startsAt || undefined, endsAt: adForm.endsAt || undefined };
       if (editingAd) {
         const updated = await api.updateAd(editingAd._id || editingAd.id, payload);
         setAdsList(prev => prev.map(a => (a._id || a.id) === (editingAd._id || editingAd.id) ? updated : a));
@@ -1549,6 +1574,9 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                             <div className="flex gap-3 mt-1 flex-wrap">
                               <span className={`text-[9px] font-black uppercase tracking-widest ${ad.isActive ? 'text-emerald-400' : 'text-zinc-600'}`}>{ad.isActive ? 'ATIVO' : 'INATIVO'}</span>
                               <span className="text-[9px] font-black text-zinc-600 uppercase tracking-widest">{ad.impressions ?? 0} imp · {ad.clicks ?? 0} cliques</span>
+                              <span data-testid={`anuncio-selo-formato-${id}`} className={`text-[9px] font-black uppercase tracking-widest ${ad.formato ? 'text-violet-400' : 'text-amber-400'}`}>
+                                {ad.formato ? DADOS_DO_FORMATO[ad.formato as LugarDoAnuncio].nome : 'Sem formato: aparece nos dois lugares'}
+                              </span>
                               {ad.video && (
                                 <span data-testid={`anuncio-selo-video-${id}`} title={ad.video.motivo || undefined} className={`text-[9px] font-black uppercase tracking-widest ${ad.video.estado === 'pronto' ? 'text-sky-400' : ad.video.estado === 'recusado' || ad.video.estado === 'erro' ? 'text-rose-500' : 'text-amber-400'}`}>
                                   {ad.video.estado === 'pronto' ? 'VÍDEO PRONTO' : ad.video.estado === 'recusado' ? 'VÍDEO RECUSADO' : ad.video.estado === 'erro' ? 'VÍDEO COM ERRO' : 'VÍDEO CONVERTENDO'}
@@ -2312,6 +2340,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
             <form onSubmit={handleSaveAd} className="space-y-4">
               <FormField label="Título *" value={adForm.title} onChange={v => setAdForm(f => ({ ...f, title: v }))} required />
 
+              <EscolhaDoFormato valor={adForm.formato} onMudar={aoMudarFormato} />
+
               {/* Upload de imagem */}
               <div>
                 <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">{adForm.video_id ? 'Imagem do Anúncio (opcional com vídeo)' : 'Imagem do Anúncio *'}</label>
@@ -2323,7 +2353,9 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                   className="relative border-2 border-dashed border-white/10 rounded-2xl overflow-hidden cursor-pointer hover:border-rose-500/50 transition-colors"
                   style={{ minHeight: 120 }}
                 >
-                  {adForm.image_url ? (
+                  {adForm.image_url && adForm.formato ? (
+                    <PreviaDoAnuncio formato={adForm.formato} imagem={adForm.image_url} titulo={adForm.title} anunciante={adForm.advertiser} link={adForm.link_url} />
+                  ) : adForm.image_url ? (
                     <img src={adForm.image_url} alt="preview" className="w-full max-h-48 object-contain bg-black/30" />
                   ) : (
                     <div className="flex flex-col items-center justify-center py-8 text-zinc-500">
@@ -2336,7 +2368,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                       <span className="text-white text-xs font-black animate-pulse">ENVIANDO...</span>
                     </div>
                   )}
-                  {adForm.image_url && !uploadingAdImage && (
+                  {/* Com a prévia do formato, o convite fica na legenda: aqui cobriria o aviso. */}
+                  {adForm.image_url && !adForm.formato && !uploadingAdImage && (
                     <div className="absolute bottom-2 right-2 bg-black/60 rounded-lg px-2 py-1 text-[10px] text-zinc-300 font-bold">Clique para trocar</div>
                   )}
                 </div>
@@ -2351,19 +2384,24 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
               </div>
               {/* Fase 8, item 2: vídeo enviado no cadastro (até 10 s, 9:16, até 50 MB), só na tela cheia.
                   videoNoAr: o anúncio salvo já toca um vídeo (o enviado, pronto, ou o endereço antigo); a troca espera o novo ficar pronto. */}
-              <VideoDoAnuncio
-                key={editingAd ? (editingAd._id || editingAd.id) : 'novo'}
-                salvo={editingAd?.video ?? null}
-                videoNoAr={editingAd?.video?.estado === 'pronto' || (!!editingAd && !editingAd.video_id && !!editingAd.video_url)}
-                onMudar={aoMudarVideoDoAnuncio}
-              />
+              {adForm.formato !== 'banner' && (
+                <VideoDoAnuncio
+                  key={editingAd ? (editingAd._id || editingAd.id) : 'novo'}
+                  salvo={editingAd?.video ?? null}
+                  videoNoAr={editingAd?.video?.estado === 'pronto' || (!!editingAd && !editingAd.video_id && !!editingAd.video_url)}
+                  onMudar={aoMudarVideoDoAnuncio}
+                />
+              )}
+              {adForm.formato === 'banner' && (videoSalvoDoAnuncio.current || adForm.video_url) && (
+                <p role="alert" data-testid="anuncio-banner-tira-video" className="text-xs text-amber-400 font-bold">O Banner de Feed não toca vídeo: ao salvar, o vídeo deste anúncio é apagado.</p>
+              )}
               {adForm.video_id && !adForm.image_url && (
-                <p className="text-[10px] text-amber-400 font-bold">Sem imagem, este anúncio aparece só na tela cheia: o banner do feed precisa da imagem.</p>
+                <p className="text-[10px] text-zinc-500 font-bold">Sem imagem, a capa é um quadro do próprio vídeo.</p>
               )}
               {adForm.video_id && adForm.image_url && (
-                <p className="text-[10px] text-zinc-600 font-bold">A imagem vira a capa do vídeo na tela cheia e aparece no banner do feed.</p>
+                <p className="text-[10px] text-zinc-600 font-bold">A imagem vira a capa do vídeo.</p>
               )}
-              {!adForm.video_id && adForm.video_url && (
+              {adForm.formato !== 'banner' && !adForm.video_id && adForm.video_url && (
                 <div className="flex items-center gap-2 text-[10px] text-zinc-500 font-bold">
                   <span className="truncate">Vídeo por endereço (cadastro antigo): <span className="font-mono">{adForm.video_url}</span></span>
                   <button type="button" onClick={() => setAdForm(f => ({ ...f, video_url: '' }))} className="shrink-0 text-rose-500 hover:text-rose-400 uppercase tracking-widest">Tirar</button>
@@ -2396,7 +2434,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                 </div>
               </div>
               {adMsg && <p className={`text-sm font-bold text-center ${adMsg.includes('Erro') ? 'text-rose-500' : 'text-green-400'}`}>{adMsg}</p>}
-              <button type="submit" disabled={savingAd || videoDoAnuncioOcupado || !adForm.title || (!adForm.image_url && !adForm.video_id)}
+              <button type="submit" disabled={savingAd || videoDoAnuncioOcupado || !adForm.title || !adForm.formato || (!adForm.image_url && !adForm.video_id)}
                 className="w-full py-4 bg-rose-600 text-white font-black rounded-2xl hover:bg-rose-500 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                 {savingAd ? 'Salvando...' : editingAd ? 'SALVAR ALTERAÇÕES' : 'CRIAR ANÚNCIO'}
               </button>

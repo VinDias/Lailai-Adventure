@@ -25,12 +25,12 @@ export type LugarDoAnuncio = 'banner' | 'tela_cheia';
  * cheia toca o vídeo ou mostra a imagem; o servidor já tirou da lista o
  * anúncio sem nenhum dos dois (services/anuncioVideoService.js).
  *
- * Se o cliente aprovar o adicional dos formatos (banner x tela cheia, opções
- * enviadas em 13/12/2026), o filtro pelo formato escolhido no cadastro entra
- * aqui.
+ * Projeto 805228: o anúncio só aparece no lugar do formato escolhido no
+ * cadastro. Anúncio antigo ainda sem formato segue nos dois, como antes.
  */
-export function cabeNoLugar(ad: { image_url?: string | null; video_url?: string | null } | null | undefined, lugar: LugarDoAnuncio): boolean {
+export function cabeNoLugar(ad: { image_url?: string | null; video_url?: string | null; formato?: string | null } | null | undefined, lugar: LugarDoAnuncio): boolean {
   if (!ad) return false;
+  if (ad.formato && ad.formato !== lugar) return false;
   if (lugar === 'banner') return Boolean(ad.image_url);
   return Boolean(ad.image_url || ad.video_url);
 }
