@@ -127,7 +127,13 @@ const GradePaineis: React.FC<GradePaineisProps> = ({ episodeId, panels, onMudar,
     const url = urlBalao.trim();
     if (!url) return;
     executar(`balao:${indice}:${idioma}`, async () => {
-      const r = await api.updatePanelTranslation(episodeId, indice, idioma, url);
+      // Com o `_id` o servidor acha o painel pela identidade, nao pela posicao:
+      // se outro painel foi apagado desde que a grade carregou, o balao nao vai
+      // para o vizinho.
+      const idDoPainel = panels[indice]?._id;
+      const r = idDoPainel
+        ? await api.updatePanelTranslation(episodeId, indice, idioma, url, String(idDoPainel))
+        : await api.updatePanelTranslation(episodeId, indice, idioma, url);
       onMudar(lista => lista.map((p, i) => {
         if (i !== indice) return p;
         if (r?.panel) return r.panel;

@@ -12,6 +12,7 @@
  * mesmo padrão de services/superReaderService.js `criarSessaoDeApoio`; cada
  * rota chamadora faz `if (err.status) return res.status(err.status)...`.
  */
+const mongoose = require('mongoose');
 const Episode = require('../models/Episode');
 const logger = require('../utils/logger');
 
@@ -60,7 +61,36 @@ async function addPanels(episodeId, panels) {
  */
 const IDIOMAS_DE_CAMADA = ['pt', 'en', 'es', 'zh'];
 
-async function setTranslationLayer(episodeId, panelIndex, language, imageUrl) {
+/**
+ * Onde esta o painel AGORA. O envio em lote manda o indice que o cliente via
+ * quando montou o lote; se um painel for apagado no meio, esse indice passa a
+ * apontar para o vizinho e o balao ia para o painel errado (REGRESSOES.md,
+ * "O que continua aberto" de 24/11/2026). Com `panelId` (o `_id` do painel
+ * que o cliente viu) o indice vira so uma dica: o servico acha a posicao atual
+ * do painel e a condicao do update leva o `_id`, entao um painel que sumiu
+ * entre a leitura e a gravacao nao recebe nada (404), nem o vizinho.
+ *
+ * Sem `panelId` (clientes antigos) vale o indice, como sempre. Painel antigo
+ * sem `_id` gravado no banco tambem cai no indice: o `_id` que o cliente viu
+ * foi inventado na leitura e nunca vai existir no banco.
+ */
+async function posicaoDoPainel(episodeId, panelIndex, panelId) {
+  if (panelId === undefined || panelId === null || panelId === '') return { indice: panelIndex, filtroId: {} };
+  if (typeof panelId !== 'string' || !/^[0-9a-f]{24}$/i.test(panelId)) {
+    const err = new Error('panelId inválido.');
+    err.status = 400;
+    throw err;
+  }
+  const doc = await Episode.findById(episodeId).select('panels._id').lean();
+  if (!doc) throw episodioNaoEncontrado();
+  const paineis = doc.panels || [];
+  const achado = paineis.findIndex(p => p && p._id && String(p._id) === panelId);
+  if (achado >= 0) return { indice: achado, filtroId: { [`panels.${achado}._id`]: new mongoose.Types.ObjectId(panelId) } };
+  if (paineis.some(p => p && !p._id)) return { indice: panelIndex, filtroId: {} };
+  throw painelNaoEncontrado();
+}
+
+async function setTranslationLayer(episodeId, panelIndex, language, imageUrl, panelId) {
   if (!IDIOMAS_DE_CAMADA.includes(language)) {
     const err = new Error(`language deve ser um de: ${IDIOMAS_DE_CAMADA.join(', ')}.`);
     err.status = 400;
@@ -85,32 +115,35 @@ async function setTranslationLayer(episodeId, panelIndex, language, imageUrl) {
   // outros leram. O `$inc: { __v: 1 }` mantem quem AINDA salva a lista inteira
   // a partir de uma leitura antiga (DELETE de painel) recebendo conflito, em
   // vez de apagar o balao recem-gravado.
-  const caminho = `panels.${panelIndex}`;
-  const camadas = `${caminho}.translationLayers`;
-
   for (let tentativa = 0; tentativa < 5; tentativa++) {
+    // A posicao se resolve a cada volta: um painel apagado entre uma volta e
+    // outra muda o indice, e o `_id` na condicao impede gravar no vizinho.
+    const { indice, filtroId } = await posicaoDoPainel(episodeId, panelIndex, panelId);
+    const caminho = `panels.${indice}`;
+    const camadas = `${caminho}.translationLayers`;
+
     // 1) O painel ja tem esse idioma: troca so a URL.
     const troca = await Episode.updateOne(
-      { _id: episodeId, [`${camadas}.language`]: language },
+      { _id: episodeId, ...filtroId, [`${camadas}.language`]: language },
       { $set: { [`${camadas}.$[camada].imageUrl`]: imageUrl }, $inc: { __v: 1 } },
       { arrayFilters: [{ 'camada.language': language }] }
     );
-    if (troca.matchedCount > 0) return lerPainel(episodeId, panelIndex);
+    if (troca.matchedCount > 0) return lerPainel(episodeId, indice, panelId);
 
     // 2) Ainda nao tem: acrescenta. A condicao `$ne` impede duplicar o idioma
     //    se outro pedido o criou entre o passo 1 e este.
     const acrescenta = await Episode.updateOne(
-      { _id: episodeId, [caminho]: { $exists: true }, [camadas]: { $type: 'array' }, [`${camadas}.language`]: { $ne: language } },
+      { _id: episodeId, ...filtroId, [caminho]: { $exists: true }, [camadas]: { $type: 'array' }, [`${camadas}.language`]: { $ne: language } },
       { $push: { [camadas]: { language, imageUrl } }, $inc: { __v: 1 } }
     );
-    if (acrescenta.matchedCount > 0) return lerPainel(episodeId, panelIndex);
+    if (acrescenta.matchedCount > 0) return lerPainel(episodeId, indice, panelId);
 
     // 3) Painel antigo sem o campo (ou nulo): cria a lista com esta camada.
     const cria = await Episode.updateOne(
-      { _id: episodeId, [caminho]: { $exists: true }, [camadas]: null },
+      { _id: episodeId, ...filtroId, [caminho]: { $exists: true }, [camadas]: null },
       { $set: { [camadas]: [{ language, imageUrl }] }, $inc: { __v: 1 } }
     );
-    if (cria.matchedCount > 0) return lerPainel(episodeId, panelIndex);
+    if (cria.matchedCount > 0) return lerPainel(episodeId, indice, panelId);
 
     // Nada casou: episodio ou painel nao existe, ou outro pedido mudou o
     // painel entre um passo e outro (ai a proxima volta acha o idioma).
@@ -120,7 +153,7 @@ async function setTranslationLayer(episodeId, panelIndex, language, imageUrl) {
     if (!comPainel) throw painelNaoEncontrado();
   }
 
-  throw new Error(`Camada ${language} do painel ${panelIndex} nao gravou depois de 5 tentativas.`);
+  throw new Error(`Camada ${language} do painel ${panelId || panelIndex} nao gravou depois de 5 tentativas.`);
 }
 
 /**
@@ -142,10 +175,11 @@ async function removeTranslationLayer(episodeId, panelIndex, language) {
   return lerPainel(episodeId, panelIndex);
 }
 
-async function lerPainel(episodeId, panelIndex) {
+async function lerPainel(episodeId, panelIndex, panelId) {
   const episode = await Episode.findById(episodeId).select('panels');
   if (!episode) throw episodioNaoEncontrado();
-  const panel = episode.panels[panelIndex];
+  // Com `_id` o painel devolvido e o gravado, mesmo que outro apagado desloque o indice.
+  const panel = (panelId && episode.panels.find(p => p._id && String(p._id) === panelId)) || episode.panels[panelIndex];
   if (!panel) throw painelNaoEncontrado();
   return panel;
 }
