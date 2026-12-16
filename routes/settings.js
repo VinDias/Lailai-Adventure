@@ -47,6 +47,13 @@ const FORMATO_ADSENSE = {
   adsense_slot_id: /^\d{5,20}$/,
 };
 
+// Fase 7 B3 (revisão de 07/12/2026): a parte dos autores na receita do AdSense é
+// uma fração de 0 a 1 ("0.6" = 60%). "60" (percentual) multiplicaria o repasse
+// por 60 e "0,6" (vírgula) o service lê como 0: os dois são recusados aqui.
+// Vazio volta ao padrão (60%).
+const FRACAO_0_A_1 = ['adsense_author_share'];
+const fracaoValida = (v) => /^\d+(\.\d+)?$/.test(v) && Number(v) <= 1;
+
 // PUT /api/settings/:key — criar ou atualizar por chave (admin)
 router.put('/:key', verifyToken, requireAdmin, async (req, res) => {
   try {
@@ -57,9 +64,12 @@ router.put('/:key', verifyToken, requireAdmin, async (req, res) => {
         ? 'O ID do bloco do AdSense deve ter só números (ex.: 1234567890).'
         : 'O ID do editor do AdSense deve ter o formato ca-pub-0000000000000000.' });
     }
+    if (FRACAO_0_A_1.includes(req.params.key) && value !== undefined && value !== null && String(value).trim() !== '' && !fracaoValida(String(value).trim())) {
+      return res.status(400).json({ error: 'A parte dos autores deve ser um número de 0 a 1, com ponto (ex.: 0.6 para 60%).' });
+    }
     const setting = await Setting.findOneAndUpdate(
       { key: req.params.key },
-      { $set: { value: formato && value ? String(value).trim() : (value ?? ''), label, group } },
+      { $set: { value: (formato || FRACAO_0_A_1.includes(req.params.key)) && value ? String(value).trim() : (value ?? ''), label, group } },
       { upsert: true, new: true, runValidators: true }
     );
     logger.info(`[Admin] Configuração atualizada: ${req.params.key} = ${value}`);

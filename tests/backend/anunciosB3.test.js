@@ -116,6 +116,27 @@ describe('ID do AdSense', () => {
   });
 });
 
+describe('parte dos autores na receita do AdSense (revisão da fase 7, B3)', () => {
+  const put = (value) => request(app).put('/api/settings/adsense_author_share').set(admin()).send({ value });
+
+  it('aceita fração de 0 a 1 com ponto, e o vazio (volta ao padrão de 60%)', async () => {
+    for (const ok of ['0', '0.6', '0.75', '1', 0.5, ' 0.4 ', '']) {
+      expect((await put(ok)).status, `valor ${JSON.stringify(ok)}`).toBe(200);
+    }
+    expect((await put('0.4')).body.value).toBe('0.4');
+  });
+
+  it('recusa o que geraria repasse errado: percentual (60), negativo, vírgula, texto, acima de 1', async () => {
+    for (const ruim of ['60', '-0.1', '0,6', '1.01', 'abc', '0.6%', '1e0', '.5', { $gt: 0 }]) {
+      expect((await put(ruim)).status, `valor ${JSON.stringify(ruim)}`).toBe(400);
+    }
+    // O que estava gravado antes (0.4) continua.
+    const doc = await Setting.findOne({ key: 'adsense_author_share' }).lean();
+    expect(doc.value).toBe('0.4');
+    await Setting.deleteMany({ key: 'adsense_author_share' });
+  });
+});
+
 describe('receita do AdSense no repasse', () => {
   let chA, chB, sA, sB;
   const Series = () => require('../../models/Series');
