@@ -725,6 +725,19 @@ if (process.env.SENTRY_DSN) {
 }
 
 // 11. FRONTEND STATIC SERVING & FALLBACK
+// Lorwriter (Fase 8, frente 3): build do repositório dele (`npm run build:lorflux`)
+// copiado para lorwriter-dist/. Vem antes do fallback da Lorflux, que senão
+// abriria a própria Lorflux dentro da moldura do Meu Estúdio.
+const LORWRITER_DIST = process.env.LORWRITER_DIST || path.join(__dirname, "lorwriter-dist");
+app.use("/lorwriter/assets", express.static(path.join(LORWRITER_DIST, "assets"), { immutable: true, maxAge: "1y", fallthrough: true }), (req, res) => {
+  res.status(404).type("text").send("Arquivo não encontrado.");
+});
+app.get(/^\/lorwriter(\/.*)?$/, (req, res) => {
+  const index = path.join(LORWRITER_DIST, "index.html");
+  if (!fs.existsSync(index)) return res.status(503).type("text").send("Lorwriter indisponível.");
+  res.set("Cache-Control", "no-cache");
+  res.sendFile(index, { cacheControl: false });
+});
 app.use(express.static(path.join(__dirname, "frontend-dist")));
 app.use(express.static(path.join(__dirname, 'dist')));
 

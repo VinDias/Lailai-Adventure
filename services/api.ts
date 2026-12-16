@@ -198,6 +198,7 @@ class ApiService {
         body: JSON.stringify(this.refreshTokenValue ? { refreshToken: this.refreshTokenValue } : {}),
         credentials: 'include'
       });
+      if (response.status === 403) return this.sessaoRenovadaPorOutro();
       if (!response.ok) return false;
       const data = await response.json();
       if (!data.accessToken) return false;
@@ -207,6 +208,20 @@ class ApiService {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * O token de renovação vale uma vez. Se outra aba, ou o Lorwriter aberto no
+   * Meu Estúdio, renovou no mesmo instante, esta renovação é recusada embora o
+   * navegador já tenha o cookie novo. Confere a sessão pelo cookie antes de dar
+   * o autor como deslogado.
+   */
+  private async sessaoRenovadaPorOutro(): Promise<boolean> {
+    await new Promise(resolve => setTimeout(resolve, 400));
+    const response = await fetch(`${API_URL}/auth/me`, { credentials: 'include' });
+    if (!response.ok) return false;
+    this.accessToken = null; // o cookie vale; o token em memória está vencido
+    return true;
   }
 
   /**

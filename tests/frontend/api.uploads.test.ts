@@ -103,3 +103,29 @@ describe('demais envios autenticados fora do request()', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+// Fase 8, frente 3: o Lorwriter aberto no Meu Estúdio renova a mesma sessão. O
+// token de renovação vale uma vez só, então quem chega depois é recusado (403)
+// mesmo com o cookie novo já no navegador; antes disso o autor era deslogado.
+describe('renovação recusada porque outra aba (ou o Lorwriter) já renovou', () => {
+  const recusada = { ok: false, status: 403, json: () => Promise.resolve({ error: 'Token revogado ou inexistente.' }) };
+  it('a sessão continua: confere em /auth/me e repete o pedido', async () => {
+    const expirou = vi.fn();
+    api.setAuthExpiredCallback(expirou);
+    const mock = fetchQueDevolve([
+      resposta401, recusada,
+      { ok: true, status: 200, json: () => Promise.resolve({ user: { id: 'u' } }) },
+      { ok: true, status: 200, json: () => Promise.resolve({ canais: [] }) },
+    ]);
+    expect(await api.getMeuEstudio()).toEqual({ canais: [] });
+    expect(String(mock.mock.calls[2][0])).toContain('/auth/me');
+    expect(expirou).not.toHaveBeenCalled();
+  });
+  it('sessão encerrada de verdade continua avisando', async () => {
+    const expirou = vi.fn();
+    api.setAuthExpiredCallback(expirou);
+    fetchQueDevolve([resposta401, recusada, resposta401]);
+    await expect(api.getMeuEstudio()).rejects.toThrow();
+    expect(expirou).toHaveBeenCalledTimes(1);
+  });
+});

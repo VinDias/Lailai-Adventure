@@ -52,7 +52,9 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/auth") ||
     url.pathname.startsWith("/admin") ||
     url.pathname.startsWith("/stripe") ||
-    url.pathname.startsWith("/uploads")
+    url.pathname.startsWith("/uploads") ||
+    // O Lorwriter só funciona com o servidor, e a poda de /assets/ não o alcança.
+    url.pathname.startsWith("/lorwriter")
   ) {
     return;
   }
