@@ -219,6 +219,10 @@ app.use("/api", globalLimiter);
 
 // 8. CONFIGURAÇÕES EXPRESS E PARSERS
 app.use(cookieParser());
+// Lorwriter (fase 8): o texto de um projeto chega a 5 milhoes de caracteres, mais
+// que o teto global. So esta rota ganha o limite maior; o corpo ja lido nao e
+// lido de novo pelo parser global abaixo.
+app.use("/api/lorwriter", express.json({ limit: '7mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
@@ -290,6 +294,7 @@ app.use("/api/bunny", require("./routes/bunnyWebhook"));
 app.use("/api/envio-episodio", require("./routes/envioEpisodio")); // Fase 7 frente A: envio da pasta do episodio
 app.use("/api/edicao-paineis", require("./routes/edicaoPaineis")); // Fase 7 frente A: edicao dos paineis um a um
 app.use("/api/midia-idioma", require("./routes/midiaPorIdioma")); // Fase 7 frente B: legendas e capas por idioma
+app.use("/api/lorwriter", require("./routes/lorwriter")); // Fase 8 frente 3: armazenamento do Lorwriter no servidor
 app.use("/api/content", require("./routes/content"));
 app.use("/api/content", require("./routes/sinalizacao")); // Fase 5 Bloco 3: sinalizar conteudo (leitor)
 app.use("/api/channels", require("./routes/channels"));
