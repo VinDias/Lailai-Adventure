@@ -6,8 +6,11 @@ const requireAdmin = require('../middlewares/requireAdmin');
 const logger = require('../utils/logger');
 const pick = require('../utils/pick');
 
-const AD_FIELDS = ['title', 'image_url', 'video_url', 'video_id', 'link_url', 'advertiser', 'tipo', 'isActive', 'startsAt', 'endsAt'];
+const AD_FIELDS = ['title', 'image_url', 'video_url', 'video_id', 'link_url', 'advertiser', 'tipo', 'formato', 'isActive', 'startsAt', 'endsAt'];
 const TIPOS = ['terceiro', 'promocao'];
+const FORMATOS = ['banner', 'tela_cheia'];
+const FORMATO_INVALIDO = "formato deve ser 'banner' ou 'tela_cheia'.";
+const BANNER_SEM_VIDEO = 'O Banner de Feed não toca vídeo: tire o vídeo ou escolha o formato Tela Cheia.';
 const { parsePeriod } = require('../services/royaltyReportService');
 const { buildAdsReport } = require('../services/adsReportService');
 const anuncioVideo = require('../services/anuncioVideoService');
@@ -92,14 +95,22 @@ const SEM_MIDIA = 'Envie a imagem do anúncio ou um vídeo.';
 // POST /api/admin/ads — criar anúncio (admin). Imagem OU vídeo enviado (fase 8).
 router.post('/', verifyToken, requireAdmin, async (req, res) => {
   try {
-    const { title, image_url, video_url, video_id, link_url, advertiser, tipo, startsAt, endsAt } = req.body;
+    const { title, image_url, video_url, video_id, link_url, advertiser, tipo, formato, startsAt, endsAt } = req.body;
     if (!preenchido(title)) {
       return res.status(400).json({ error: 'Informe o título do anúncio.' });
     }
     if (tipo !== undefined && !TIPOS.includes(tipo)) {
       return res.status(400).json({ error: "tipo deve ser 'terceiro' ou 'promocao'." });
     }
+    // Sem formato só passa o cadastro de uma aba aberta antes desta versão: o
+    // anúncio fica como os antigos, até ser classificado.
+    if (formato !== undefined && !FORMATOS.includes(formato)) {
+      return res.status(400).json({ error: FORMATO_INVALIDO });
+    }
     const comVideo = video_id !== undefined && video_id !== null && video_id !== '';
+    if (formato === 'banner' && (comVideo || preenchido(video_url))) {
+      return res.status(400).json({ error: BANNER_SEM_VIDEO });
+    }
     if (comVideo) await anuncioVideo.conferirParaSalvar(video_id);
     if (!preenchido(image_url) && !comVideo) {
       return res.status(400).json({ error: SEM_MIDIA });
@@ -110,7 +121,7 @@ router.post('/', verifyToken, requireAdmin, async (req, res) => {
       // O vídeo enviado substitui o endereço antigo digitado.
       video_url: comVideo ? undefined : video_url,
       video_id: comVideo ? String(video_id).trim() : null,
-      link_url, advertiser, tipo, startsAt, endsAt,
+      link_url, advertiser, tipo, formato, startsAt, endsAt,
     });
     logger.info(`[Admin] Anúncio criado: ${title}${comVideo ? ` (vídeo ${ad.video_id})` : ''}`);
     res.status(201).json(ad);
@@ -124,6 +135,9 @@ router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
     if (req.body.tipo !== undefined && !TIPOS.includes(req.body.tipo)) {
       return res.status(400).json({ error: "tipo deve ser 'terceiro' ou 'promocao'." });
+    }
+    if (req.body.formato !== undefined && !FORMATOS.includes(req.body.formato)) {
+      return res.status(400).json({ error: FORMATO_INVALIDO });
     }
     const atual = await Ad.findById(req.params.id).lean();
     if (!atual) return res.status(404).json({ error: 'Anúncio não encontrado.' });
@@ -145,6 +159,10 @@ router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
     const videoFinal = 'video_id' in mudancas ? mudancas.video_id : atual.video_id;
     if (!preenchido(imagemFinal) && !videoFinal) {
       return res.status(400).json({ error: SEM_MIDIA });
+    }
+    const enderecoFinal = unset.video_url ? '' : 'video_url' in mudancas ? mudancas.video_url : atual.video_url;
+    if ((mudancas.formato ?? atual.formato) === 'banner' && (videoFinal || preenchido(enderecoFinal))) {
+      return res.status(400).json({ error: BANNER_SEM_VIDEO });
     }
 
     const update = { $set: mudancas };

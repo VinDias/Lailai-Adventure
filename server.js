@@ -52,6 +52,9 @@ conexaoMongo
     // Fase 8, item 2: vídeo do anúncio convertendo sem aviso do Bunny (webhook
     // perdido) é conferido, e o vídeo não salvo sai do Bunny. A cada 10 min.
     require('./services/anuncioVideoService').iniciarVarreduraDosVideos();
+    // Anúncios de antes do formato (banner ou tela cheia) são classificados
+    // pela proporção da imagem. Baixa imagem: não segura a subida.
+    if (process.env.NODE_ENV !== 'test') require('./services/anuncioFormatoService').classificarNaSubida();
   })
   .catch(err => {
     console.error('❌ Erro ao conectar MongoDB:', err);

@@ -533,7 +533,7 @@ describe('cadastro do anúncio no Painel Admin (AdminDashboard)', () => {
     escolherVideo();
     await screen.findByTestId('anuncio-video-processando');
     expect(screen.getByText('Imagem do Anúncio (opcional com vídeo)')).toBeInTheDocument();
-    expect(screen.getByText(/Sem imagem, este anúncio aparece só na tela cheia/)).toBeInTheDocument();
+    expect(screen.getByText(/Sem imagem, a capa é um quadro do próprio vídeo/)).toBeInTheDocument();
     expect(criar()).toBeEnabled();
     fireEvent.click(criar());
 
@@ -552,6 +552,7 @@ describe('cadastro do anúncio no Painel Admin (AdminDashboard)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Novo Anúncio/ }));
     fireEvent.change(titulo(), { target: { value: 'Com imagem' } });
     fireEvent.change(screen.getByPlaceholderText('Ou cole uma URL de imagem...'), { target: { value: 'https://x.test/a.png' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Tela Cheia' }));
     expect(criar()).toBeEnabled();
     escolherVideo();
     await waitFor(() => expect(enviarVideoTus).toHaveBeenCalled());

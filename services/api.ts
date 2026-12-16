@@ -815,11 +815,11 @@ class ApiService {
 
   // Fase 8: o anúncio tem imagem OU vídeo enviado (`video_id`, de
   // autorizarEnvioVideoAnuncio). `video_id: null` tira o vídeo do anúncio.
-  async createAd(data: { title: string; image_url?: string; video_id?: string | null; video_url?: string; tipo?: 'terceiro' | 'promocao'; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
+  async createAd(data: { title: string; image_url?: string; video_id?: string | null; video_url?: string; tipo?: 'terceiro' | 'promocao'; formato?: LugarDoAnuncio; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
     return this.request<any>('/admin/ads', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateAd(id: string, data: Partial<{ title: string; image_url: string; video_id: string | null; video_url: string; tipo: 'terceiro' | 'promocao'; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
+  async updateAd(id: string, data: Partial<{ title: string; image_url: string; video_id: string | null; video_url: string; tipo: 'terceiro' | 'promocao'; formato: LugarDoAnuncio; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
     return this.request<any>(`/admin/ads/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   }
 

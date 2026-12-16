@@ -420,8 +420,7 @@ async function anexarAosAnunciosDoAdmin(ads) {
  *   só com a imagem; sem imagem, não sai).
  * Anúncio sem imagem e sem vídeo para tocar não sai.
  *
- * Aqui é o lugar do filtro por formato (banner x tela cheia), se o cliente
- * aprovar o adicional: o banner já pede só anúncio com imagem
+ * Sai com o `formato` (banner ou tela cheia); quem separa por lugar é o site
  * (utils/escolherAnuncio.ts, cabeNoLugar).
  */
 async function prepararParaOSite(ads) {
