@@ -197,6 +197,9 @@ app.use(compression());
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 300,
+  // O Lorwriter grava sozinho enquanto o autor escreve (3 pedidos por gravação):
+  // dentro deste teto, escrever bloquearia o site inteiro para o autor.
+  skip: (req) => /^\/lorwriter(\/|$)/i.test(req.path),
   message: { error: "Muitas requisições originadas deste IP." }
 });
 
@@ -216,6 +219,11 @@ const loginLimiter = process.env.NODE_ENV === 'test'
 const accountLimiter = require('./middlewares/accountLimiter');
 
 app.use("/api", globalLimiter);
+app.use("/api/lorwriter", rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3000,
+  message: { error: "Muitas requisições originadas deste IP." }
+}));
 
 // 8. CONFIGURAÇÕES EXPRESS E PARSERS
 app.use(cookieParser());

@@ -91,11 +91,12 @@ const N = { tipo: 'numero' };
 const E = (valores) => ({ tipo: 'enum', valores });
 
 const SPEC_PROJETO = {
-  title: T(200, true), type: E(TIPOS), content: T(MAX_CONTEUDO), title_page: T(50000),
-  revision_state: T(250000), logline: T(2000), word_count: N, char_count: N, daily_goal: N,
+  title: T(200), type: E(TIPOS), content: T(MAX_CONTEUDO), title_page: T(50000),
+  // A trava de revisão guarda uma cópia do texto inteiro (lockedSnapshot).
+  revision_state: T(MAX_CONTEUDO), logline: T(2000), word_count: N, char_count: N, daily_goal: N,
 };
-// O que uma gravação pode mudar (o tipo do documento não muda depois de criado).
-const EDITAVEIS_PROJETO = ['title', 'content', 'title_page', 'revision_state', 'logline', 'word_count', 'char_count', 'daily_goal'];
+// O que uma gravação pode mudar. O tipo entra: o autor alterna Roteiro e Texto no editor.
+const EDITAVEIS_PROJETO = ['title', 'type', 'content', 'title_page', 'revision_state', 'logline', 'word_count', 'char_count', 'daily_goal'];
 
 const FILHOS = {
   revisoes: { Model: LorwriterRevisao, spec: { content: T(MAX_CONTEUDO, true), doc_type: E(TIPOS), title: T(200), word_count: N, char_count: N }, max: null, editavel: false },
@@ -155,7 +156,7 @@ async function criarProjeto(donoId, corpo) {
   const dados = validar(SPEC_PROJETO, corpo, { criando: true });
   if (!dados.type) throw erro(400, 'Tipo de projeto inválido.');
   if (!dados.content) throw erro(400, 'Conteúdo do projeto ausente.');
-  dados.title = dados.title.trim() || 'Untitled';
+  dados.title = (dados.title || '').trim() || 'Untitled';
 
   const usados = await contarUsados(d);
   if (usados >= LIMITE_PROJETOS) throw erro(409, 'Limite de projetos atingido.', { code: 'LIMIT_REACHED', used: usados, limit: LIMITE_PROJETOS });
@@ -284,11 +285,19 @@ function logParaCliente(l) {
 
 // ------------------------------------------------------------------- filhos
 
-async function listarFilhos(donoId, projetoId, nome) {
+/** `limit` do pedido: inteiro positivo até o teto do recurso; qualquer outra coisa usa o padrão. */
+function limiteDaLista(pedido, padrao, teto) {
+  const n = typeof pedido === 'string' && /^\d{1,5}$/.test(pedido) ? Number(pedido) : 0;
+  return n > 0 ? Math.min(n, teto) : padrao;
+}
+
+async function listarFilhos(donoId, projetoId, nome, { limit } = {}) {
   const f = filhoDe(nome);
   const d = dono(donoId);
   const p = await projetoDoDono(d, projetoId);
-  const limite = nome === 'revisoes' ? 30 : 200;
+  const limite = nome === 'revisoes'
+    ? limiteDaLista(limit, 30, MAX_REVISOES_POR_PROJETO)
+    : limiteDaLista(limit, 200, f.max);
   const ordem = nome === 'outline' ? { order: 1, _id: 1 } : { createdAt: -1, _id: -1 };
   const itens = await f.Model.find({ ownerId: d, project_id: p._id }).sort(ordem).limit(limite).lean();
   return { items: itens.map(i => paraLorwriter(i)) };
@@ -394,13 +403,24 @@ async function criarMix(donoId, corpo) {
   return paraLorwriter(await LorwriterMix.create({ ...dados, ownerId: d }));
 }
 
+/** Mesma regra do projeto: duas abas na mesma produção não se sobrescrevem. */
 async function alterarMix(donoId, mixId, corpo) {
   const d = dono(donoId);
+  const id = oid(mixId);
+  if (!corpo || typeof corpo !== 'object') throw erro(400, 'Corpo do pedido inválido.');
+  const versao = corpo.doc_version;
+  if (!Number.isInteger(versao) || versao < 1) {
+    throw erro(428, 'Informe a versão da produção (doc_version) em que a alteração se baseia.', { code: 'VERSION_REQUIRED' });
+  }
   const dados = validarMix(corpo, { criando: false });
   if (!Object.keys(dados).length) throw erro(400, 'Nada para alterar.');
-  const r = await LorwriterMix.findOneAndUpdate({ _id: oid(mixId), ownerId: d }, { $set: dados }, { new: true });
-  if (!r) throw erro(404, 'Registro não encontrado.');
-  return paraLorwriter(r);
+  const r = await LorwriterMix.findOneAndUpdate(
+    { _id: id, ownerId: d, doc_version: versao }, { $set: dados, $inc: { doc_version: 1 } }, { new: true }
+  );
+  if (r) return paraLorwriter(r);
+  const atual = await LorwriterMix.findOne({ _id: id, ownerId: d }).select('doc_version').lean();
+  if (!atual) throw erro(404, 'Registro não encontrado.');
+  throw erro(409, 'A produção foi alterada em outra aba ou aparelho. Recarregue antes de gravar.', { code: 'VERSION_CONFLICT', doc_version: atual.doc_version });
 }
 
 async function removerMix(donoId, mixId) {

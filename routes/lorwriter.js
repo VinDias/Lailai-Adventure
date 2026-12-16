@@ -13,7 +13,8 @@
  *  DELETE /api/lorwriter/projetos/:id/revisoes/:itemId
  *  POST   /api/lorwriter/projetos/:id/revisoes/podar   { ids }
  *  PUT    /api/lorwriter/projetos/:id/outline/ordem    { items: [{ id, order }] }
- *  GET|POST /api/lorwriter/mix, PUT|DELETE /api/lorwriter/mix/:id
+ *  GET|POST /api/lorwriter/mix, PUT|DELETE /api/lorwriter/mix/:id  (PUT exige doc_version)
+ *  As listas de registros do projeto aceitam ?limit=N.
  *
  * Só autor (dono de canal ativo). A conta vem do token, nunca do corpo.
  */
@@ -29,7 +30,7 @@ router.use(verifyToken);
 router.use(async (req, res, next) => {
   try {
     const canal = await Channel.exists({ ownerId: req.user.id, isActive: true });
-    if (!canal) return res.status(403).json({ error: 'O Lorwriter é do Meu Estúdio: só para quem é dono de um canal ativo.' });
+    if (!canal) return res.status(403).json({ error: 'O Lorwriter é do Meu Estúdio: só para quem é dono de um canal ativo.', code: 'NOT_AUTHOR' });
     next();
   } catch (err) {
     logger.error('[Lorwriter] guarda de autor', err);
@@ -68,7 +69,7 @@ router.post('/projetos/:id/revisoes/podar', rota('POST revisoes/podar', req => s
 router.put('/projetos/:id/outline/ordem', rota('PUT outline/ordem', req => servico.reordenarOutline(eu(req), req.params.id, req.body?.items)));
 
 for (const nome of ['revisoes', 'comentarios', 'personagens', 'locais', 'outline']) {
-  router.get(`/projetos/:id/${nome}`, rota(`GET ${nome}`, req => servico.listarFilhos(eu(req), req.params.id, nome)));
+  router.get(`/projetos/:id/${nome}`, rota(`GET ${nome}`, req => servico.listarFilhos(eu(req), req.params.id, nome, { limit: req.query.limit })));
   router.post(`/projetos/:id/${nome}`, rota(`POST ${nome}`, req => servico.criarFilho(eu(req), req.params.id, nome, req.body), 201));
   router.put(`/projetos/:id/${nome}/:itemId`, rota(`PUT ${nome}`, req => servico.alterarFilho(eu(req), req.params.id, nome, req.params.itemId, req.body)));
   router.delete(`/projetos/:id/${nome}/:itemId`, rota(`DELETE ${nome}`, req => servico.removerFilho(eu(req), req.params.id, nome, req.params.itemId)));

@@ -89,14 +89,15 @@ describe('projeto: criar, ler, gravar', () => {
     expect(um.body.content).toContain('Cena 1');
   });
 
-  it('validações: tipo inválido, sem conteúdo, título gigante; o tipo não muda depois', async () => {
+  it('validações: tipo inválido, sem conteúdo, título gigante; tipo inválido na gravação', async () => {
     expect((await post(A, '/projetos', novoProjeto({ type: 'musical' }))).status).toBe(400);
     expect((await post(A, '/projetos', novoProjeto({ content: '' }))).status).toBe(400);
     expect((await post(A, '/projetos', novoProjeto({ title: 'x'.repeat(201) }))).status).toBe(413);
     const p = await criar(A);
-    const r = await put(A, `/projetos/${p.id}`, { doc_version: 1, type: 'comic', title: 'Novo nome' });
+    const r = await put(A, `/projetos/${p.id}`, { doc_version: 1, title: 'Novo nome' });
     expect(r.status).toBe(200);
     expect(r.body.type).toBe('screenplay');
+    expect((await put(A, `/projetos/${p.id}`, { doc_version: 2, type: 'musical' })).status).toBe(400);
     expect(r.body.title).toBe('Novo nome');
     expect(r.body.doc_version).toBe(2);
   });
@@ -410,14 +411,14 @@ describe('Open Mix', () => {
     expect((await get(A, '/mix')).body.items.map(i => i.id)).toContain(c.body.id);
     expect((await get(B, '/mix')).body.items.map(i => i.id)).not.toContain(c.body.id);
 
-    const alt = await put(A, `/mix/${c.body.id}`, { name: 'Série X, 2ª temporada', terms: [{ id: 't1', term: 'faca' }] });
+    const alt = await put(A, `/mix/${c.body.id}`, { doc_version: 1, name: 'Série X, 2ª temporada', terms: [{ id: 't1', term: 'faca' }] });
     expect(alt.body).toMatchObject({ name: 'Série X, 2ª temporada' });
     expect(alt.body.terms[0].term).toBe('faca');
     expect(alt.body.documents).toHaveLength(1);
 
-    expect((await put(B, `/mix/${c.body.id}`, { name: 'roubada' })).status).toBe(404);
+    expect((await put(B, `/mix/${c.body.id}`, { doc_version: 2, name: 'roubada' })).status).toBe(404);
     expect((await del(B, `/mix/${c.body.id}`)).status).toBe(404);
-    expect((await put(A, `/mix/${c.body.id}`, { documents: 'não é lista' })).status).toBe(400);
+    expect((await put(A, `/mix/${c.body.id}`, { doc_version: 2, documents: 'não é lista' })).status).toBe(400);
     expect((await del(A, `/mix/${c.body.id}`)).status).toBe(200);
     expect((await get(A, '/mix')).body.items.map(i => i.id)).not.toContain(c.body.id);
   });
@@ -425,5 +426,66 @@ describe('Open Mix', () => {
   it('produção grande demais é recusada', async () => {
     const r = await post(A, '/mix', { name: 'Enorme', review: Array.from({ length: 4 }, () => ({ excerpt: 'x'.repeat(600000) })) });
     expect(r.status).toBe(413);
+  });
+});
+
+// Parte 2 (16/12/2026): o que só apareceu ao ligar o Lorwriter de verdade nesta API.
+describe('o que o editor do Lorwriter precisa do servidor', () => {
+  it('alternar Roteiro e Texto grava o tipo novo (senão a novela reabre como outro documento)', async () => {
+    const p = await criar(A);
+    const r = await put(A, `/projetos/${p.id}`, { doc_version: 1, type: 'novel', content: '<p>a</p>' });
+    expect(r.status).toBe(200);
+    expect((await get(A, `/projetos/${p.id}`)).body.type).toBe('novel');
+  });
+
+  it('título apagado enquanto o autor digita não derruba a gravação do texto', async () => {
+    const p = await criar(A);
+    const r = await put(A, `/projetos/${p.id}`, { doc_version: 1, title: '', content: 'texto novo' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ title: 'Untitled', content: 'texto novo' });
+  });
+
+  it('trava de revisão de um roteiro longo cabe (a cópia de referência tem o texto inteiro)', async () => {
+    const p = await criar(A);
+    const estado = JSON.stringify({ isLocked: true, lockedSnapshot: [{ id: 'b1', text: 'x'.repeat(600000) }] });
+    expect((await put(A, `/projetos/${p.id}`, { doc_version: 1, revision_state: estado })).status).toBe(200);
+  });
+
+  it('listas aceitam limit: 1 revisão para o autosave, até 500 personagens para exportar o .lor', async () => {
+    const p = await criar(A);
+    for (const v of ['v0', 'v1']) await post(A, `/projetos/${p.id}/revisoes`, { content: v });
+    const uma = (await get(A, `/projetos/${p.id}/revisoes?limit=1`)).body.items;
+    expect(uma.map(i => i.content)).toEqual(['v1']);
+    await M.LorwriterPersonagem.insertMany(Array.from({ length: 250 }, (_, i) => ({ ownerId: A.id, project_id: p.id, name: `P${i}` })));
+    expect((await get(A, `/projetos/${p.id}/personagens?limit=500`)).body.items).toHaveLength(250);
+    expect((await get(A, `/projetos/${p.id}/personagens`)).body.items).toHaveLength(200);
+    for (const ruim of ['0', '-3', 'abc', '1.5']) {
+      expect((await get(A, `/projetos/${p.id}/personagens?limit=${ruim}`)).body.items, ruim).toHaveLength(200);
+    }
+  });
+
+  it('quem não tem canal recebe um código que a tela reconhece', async () => {
+    const r = await get({ token: auth.getToken('user') }, '/cota');
+    expect(r.body.code).toBe('NOT_AUTHOR');
+  });
+
+  it('Open Mix em duas abas: a versão velha leva 409 e sem versão 428', async () => {
+    const c = (await post(A, '/mix', { name: 'Duas abas' })).body;
+    expect(c.doc_version).toBe(1);
+    expect((await put(A, `/mix/${c.id}`, { doc_version: 1, name: 'aba 1' })).body).toMatchObject({ name: 'aba 1', doc_version: 2 });
+    const velha = await put(A, `/mix/${c.id}`, { doc_version: 1, name: 'aba 2' });
+    expect(velha.status).toBe(409);
+    expect(velha.body).toMatchObject({ code: 'VERSION_CONFLICT', doc_version: 2 });
+    expect((await put(A, `/mix/${c.id}`, { name: 'sem versao' })).status).toBe(428);
+    expect((await get(A, '/mix')).body.items.find(i => i.id === c.id).name).toBe('aba 1');
+  });
+
+  it('escrever não gasta o limite de pedidos do site: 320 pedidos do Lorwriter e o resto da API segue respondendo', async () => {
+    // Último da seção de propósito: o contador é por IP e vale para o arquivo todo.
+    let ultimo;
+    for (let i = 0; i < 320; i++) ultimo = await get(A, '/cota');
+    expect(ultimo.status).toBe(200);
+    const me = await com(request(app).get('/api/auth/me'), A);
+    expect(me.status).toBe(200);
   });
 });

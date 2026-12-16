@@ -98,6 +98,7 @@ const Mix = new mongoose.Schema({
   removed_terms: { type: [mongoose.Schema.Types.Mixed], default: [] },
   custom_categories: { type: [mongoose.Schema.Types.Mixed], default: [] },
   aliases: { type: String, default: '' },
+  doc_version: { type: Number, default: 1 },
 }, { timestamps: true });
 
 // Trilha da exclusão, escrita ANTES de qualquer conteúdo sair. Só o servidor lê;
