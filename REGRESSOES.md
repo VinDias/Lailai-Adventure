@@ -322,6 +322,46 @@ servidor repassa ao Bunny sem prazo proprio (o `fetch` do Node espera ate 5
 minutos); o nginx corta em 60 s e a tela tenta de novo. (d) Falha ao ler os
 limites (`GET /config`) deixa o modal so com o erro; fechar e abrir resolve.
 
+## 16/12/2026: o balão do lote que caía no painel vizinho, e dois miúdos da revisão da fase 7 (garantia)
+
+**Não voltou: nunca tinha sido consertado.** O de 24/11 (seção abaixo) tratou
+a gravação em PARALELO; o deslocamento de índice quando um painel é apagado
+no meio do lote foi registrado ali como "continua aberto, não medido". Medido
+agora: com 6 painéis, apagando o #3 e mandando o lote com os números antigos,
+o balão do #3 (apagado) e os dos painéis seguintes caíam cada um no painel
+seguinte (200, nenhum erro) e só o último dava 404.
+
+**Por que a suíte não pegou.** Nenhum teste apagava um painel entre montar e
+gravar o lote: os de 24/11 mandavam 10 pedidos com a lista parada, e o
+`edicaoPaineis.test.js` apaga por `_id` sem mandar balão junto.
+
+**O conserto.** Os três clientes que mandam balão por número (lote do Gerenciar
+Conteúdo, lote do Meu Estúdio, link colado da grade do admin) mandam também o
+`_id` do painel que viram (`panelId`; o reenvio dos que falharam leva o do
+primeiro envio). `services/episodePanelService.js` acha a posição ATUAL do
+painel pelo `_id` a cada tentativa e põe o `_id` na condição do update: painel
+que sumiu dá 404, nunca grava no vizinho. Sem `panelId` (cliente antigo) vale o
+número, como antes; episódio antigo com painel sem `_id` gravado também cai no
+número (o `_id` que a tela viu foi inventado na leitura).
+
+**Os testes.** `tests/backend/balaoLoteApagarPainel.test.js` (8) e
+`tests/frontend/balaoLoteIdDoPainel.test.tsx` (5), mais o de link colado em
+`gradePaineis.test.tsx` (agora com o `_id`). Provado numa cópia no scratchpad
+com o código de antes: 5 do backend e 5 do frontend falham; os 3 do backend que
+passam são "sem `panelId` vale o número", "o apagado era o último" (o número
+fora da lista já dava 404) e o de corrida (apagar em paralelo com o lote), que
+depende da ordem de chegada e só serve de guarda.
+
+**Miúdos da revisão da fase 7** (`docs/revisao-fase7-2026-12-07.md`, achados 2 e 3 da frente B):
+- B2: ao trocar de episódio, o `<track>` da legenda ficava apontando para o blob já
+  revogado do episódio anterior. `components/VerticalPlayer.tsx` zera `faixasLegenda`
+  junto com a revogação. Teste: `tests/frontend/legendaTrocaDeEpisodio.test.tsx` (2),
+  falha na cópia com o código de antes.
+- B3: `PUT /api/settings/adsense_author_share` aceitava qualquer texto; "60" (percentual)
+  multiplicaria o repasse por 60 e "0,6" o serviço lê como 0. `routes/settings.js` aceita só
+  fração de 0 a 1 com ponto (ou vazio = padrão). Teste: `tests/backend/anunciosB3.test.js`,
+  _parte dos autores_, falha na cópia com a rota de antes.
+
 ## 13/12/2026: o cadastro do anúncio que escondia o motivo da recusa (garantia A5, fase 8)
 
 **Não voltou: nunca tinha sido consertado.** O `handleSaveAd` do
@@ -661,9 +701,9 @@ receber conflito em vez de apagar o balao novo. Nos clientes, o arquivo so
 fica "ok" depois de gravado, cada falha aparece com o numero do painel e o
 reenvio volta ao painel do primeiro envio.
 
-**O que continua aberto.** Apagar um PAINEL no meio de um lote de baloes
-desloca os indices (o balao vai para o painel que subiu de posicao). Nao
-medido nem consertado: e outro defeito.
+**O que continua aberto.** ~~Apagar um PAINEL no meio de um lote de baloes
+desloca os indices~~: consertado em 16/12/2026, na seção seguinte a esta
+tabela de seções ("o balão do lote que caía no painel vizinho").
 
 ## 19/11/2026: o Premium fechado na porta e aberto na lista
 
