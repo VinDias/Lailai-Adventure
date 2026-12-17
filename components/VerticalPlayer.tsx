@@ -333,6 +333,9 @@ const VerticalPlayer: React.FC<PlayerProps> = ({ video, user, onClose, onCriarCo
   useEffect(() => () => {
     Object.values(faixasRef.current).forEach(u => { try { URL.revokeObjectURL(u); } catch { /* já liberado */ } });
     faixasRef.current = {};
+    // O estado também: sem isso o <track> do episódio novo ficava apontando
+    // para o blob já revogado até a legenda nova chegar (revisão da fase 7, B2).
+    setFaixasLegenda({});
   }, [video.id]);
 
   useEffect(() => {

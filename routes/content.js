@@ -844,7 +844,8 @@ router.put('/episodes/:episodeId/panels/:panelIndex/translations', verifyToken, 
       req.params.episodeId,
       parseInt(req.params.panelIndex, 10),
       req.body.language,
-      req.body.imageUrl
+      req.body.imageUrl,
+      req.body.panelId
     );
     res.json({ success: true, panel });
   } catch (err) {

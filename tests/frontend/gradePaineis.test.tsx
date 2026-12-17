@@ -209,7 +209,7 @@ describe('GradePaineis — balão de um idioma', () => {
     expect(within(dialogo).getByTestId('grade-balao-atual')).toHaveAttribute('src', 'https://cdn/p1-en.png');
   });
 
-  it('link colado só existe para o admin (permitirUrl) e grava pelo índice do painel', async () => {
+  it('link colado só existe para o admin (permitirUrl) e grava no painel clicado (índice e _id)', async () => {
     const { unmount } = render(<Hospedeiro inicio={quatro()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Balão ES #3' }));
     expect(screen.queryByLabelText('ou cole uma URL')).not.toBeInTheDocument();
@@ -220,7 +220,7 @@ describe('GradePaineis — balão de um idioma', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Balão ES #3' }));
     fireEvent.change(screen.getByLabelText('ou cole uma URL'), { target: { value: ' https://outro/es.png ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
-    await waitFor(() => expect(api.updatePanelTranslation).toHaveBeenCalledWith('ep1', 2, 'es', 'https://outro/es.png'));
+    await waitFor(() => expect(api.updatePanelTranslation).toHaveBeenCalledWith('ep1', 2, 'es', 'https://outro/es.png', 'id3'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Balão ES #3' })).toHaveAttribute('aria-pressed', 'true'));
   });
 });
