@@ -534,7 +534,7 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
   // retentativa o arquivo volta para o mesmo painel; sem isso, com falhas
   // salteadas (ex.: #2 e #4), o reenvio caia em #2 e #3 e sobrescrevia o
   // balao bom do #3.
-  const alvosDasCamadas = useRef(new Map<File, { lang: string; indice: number }>());
+  const alvosDasCamadas = useRef(new Map<File, { lang: string; indice: number; painelId?: string }>());
 
   useCamadaVoltar(!!panelsModalFor, () => setPanelsModalFor(null));
 
@@ -679,7 +679,12 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
     }
     let k = 0;
     const alvos = pendingPanelFiles.map(f => (ehCamada ? alvoGuardado(f) ?? base + k++ : 0));
-    if (ehCamada) pendingPanelFiles.forEach((f, i) => alvosDasCamadas.current.set(f, { lang: panelsLanguage, indice: alvos[i] }));
+    // `_id` do painel de cada alvo, como a tela o via ao montar o lote: se um
+    // painel for apagado no meio, o servidor acha o painel pelo `_id` e recusa o
+    // do apagado em vez de gravar no vizinho. Retentativa guarda o do primeiro envio.
+    const idsDosAlvos = pendingPanelFiles.map((f, i) =>
+      (ehCamada ? (alvosDasCamadas.current.get(f)?.painelId ?? ((paineisExistentes[alvos[i]] as any)?._id as string | undefined)) : undefined));
+    if (ehCamada) pendingPanelFiles.forEach((f, i) => alvosDasCamadas.current.set(f, { lang: panelsLanguage, indice: alvos[i], painelId: idsDosAlvos[i] }));
 
     setUploadingPanels(true);
     setPanelsError(null);
@@ -694,7 +699,9 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
         const gravados = await Promise.allSettled(
           result.results.map((r, i) =>
             r.success && r.url
-              ? api.addPortalPainelTraducao(panelsModalFor.episode._id, alvos[i], panelsLanguage, r.url)
+              ? (idsDosAlvos[i]
+                ? api.addPortalPainelTraducao(panelsModalFor.episode._id, alvos[i], panelsLanguage, r.url, idsDosAlvos[i])
+                : api.addPortalPainelTraducao(panelsModalFor.episode._id, alvos[i], panelsLanguage, r.url))
               : Promise.reject(new Error(r.error || 'upload'))
           )
         );

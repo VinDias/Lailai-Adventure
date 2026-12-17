@@ -312,7 +312,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   // arquivo. Na retentativa o arquivo volta para o MESMO painel; sem isso, com
   // falhas salteadas (ex.: #3 e #7), o reenvio caia em #3 e #4 e sobrescrevia
   // o balao bom do #4.
-  const [batchFiles, setBatchFiles] = useState<Array<{ file: File; preview: string; status: 'pending' | 'uploading' | 'done' | 'error'; url?: string; error?: string; lang?: string; panelIndex?: number }>>([]);
+  const [batchFiles, setBatchFiles] = useState<Array<{ file: File; preview: string; status: 'pending' | 'uploading' | 'done' | 'error'; url?: string; error?: string; lang?: string; panelIndex?: number; panelId?: string }>>([]);
   const [batchUploading, setBatchUploading] = useState(false);
   const [batchDragOver, setBatchDragOver] = useState(false);
   const batchInputRef = useRef<HTMLInputElement>(null);
@@ -568,6 +568,11 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     }
     let k = 0;
     const alvos = pending.map(f => (temAlvo(f) ? (f.panelIndex as number) : base + k++));
+    // `_id` do painel de cada alvo, como a tela o via quando o lote foi montado:
+    // se um painel for apagado no meio, o servidor acha o painel pelo `_id` e
+    // recusa o do apagado em vez de gravar no vizinho. Retentativa guarda o do
+    // primeiro envio.
+    const idsDosAlvos = pending.map((f, i) => (temAlvo(f) && f.panelId ? f.panelId : (panelsList[alvos[i]] as any)?._id as string | undefined));
 
     setBatchUploading(true);
     // Fica "enviando" até o balão (ou o painel) estar GRAVADO no episódio, não
@@ -579,7 +584,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
         if (f.status !== 'pending') return f;
         const alvo = alvos[j++];
         return ehCamada
-          ? { ...f, status: 'uploading', error: undefined, lang: batchLanguage, panelIndex: alvo }
+          ? { ...f, status: 'uploading', error: undefined, lang: batchLanguage, panelIndex: alvo, panelId: idsDosAlvos[j - 1] }
           : { ...f, status: 'uploading', error: undefined };
       }));
     }
@@ -600,7 +605,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
       // `i` é a posição do arquivo no lote; o painel alvo foi fixado acima
       // (no idioma original, os painéis são criados no fim da lista).
       const successItems = finais
-        .map((r, i) => ({ ...r, pos: i, panelIndex: alvos[i] }))
+        .map((r, i) => ({ ...r, pos: i, panelIndex: alvos[i], panelId: idsDosAlvos[i] }))
         .filter(item => item.ok && item.url);
       if (successItems.length > 0) {
         if (!ehCamada) {
@@ -617,7 +622,9 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
           // Cada balão é um pedido; o resultado de CADA um decide o status do
           // arquivo (Promise.all escondia todos se um falhasse).
           const gravados = await Promise.allSettled(
-            successItems.map(item => api.updatePanelTranslation(epId, item.panelIndex, batchLanguage, item.url!))
+            successItems.map(item => (item.panelId
+              ? api.updatePanelTranslation(epId, item.panelIndex, batchLanguage, item.url!, item.panelId)
+              : api.updatePanelTranslation(epId, item.panelIndex, batchLanguage, item.url!)))
           );
           gravados.forEach((g, n) => {
             const item = successItems[n];

@@ -476,7 +476,7 @@ router.put('/episodios/:id/paineis/:indice/traducoes', requireCanalDoUsuario, as
       return res.status(400).json({ error: 'Índice de painel inválido.' });
     }
 
-    const painel = await setTranslationLayer(req.params.id, indice, req.body.language, req.body.imageUrl);
+    const painel = await setTranslationLayer(req.params.id, indice, req.body.language, req.body.imageUrl, req.body.panelId);
     res.json({ success: true, panel: painel });
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });

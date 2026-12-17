@@ -541,10 +541,12 @@ class ApiService {
     return this.request<any>(`/content/episodes/${episodeId}/panels/${index}`, { method: 'DELETE' });
   }
 
-  async updatePanelTranslation(episodeId: string, panelIndex: number, language: string, imageUrl: string) {
+  // `panelId` (o `_id` do painel que a tela viu): o servidor acha o painel por
+  // ele, e um painel apagado no meio de um lote não desloca o balão para o vizinho.
+  async updatePanelTranslation(episodeId: string, panelIndex: number, language: string, imageUrl: string, panelId?: string) {
     return this.request<any>(`/content/episodes/${episodeId}/panels/${panelIndex}/translations`, {
       method: 'PUT',
-      body: JSON.stringify({ language, imageUrl })
+      body: JSON.stringify({ language, imageUrl, ...(panelId ? { panelId } : {}) })
     });
   }
 
@@ -1161,10 +1163,10 @@ class ApiService {
    * Camada de idioma de UM painel do capítulo em rascunho (Meu Estúdio).
    * Mesmo contrato da rota do Master (PUT .../panels/:idx/translations).
    */
-  async addPortalPainelTraducao(episodeId: string, indice: number, language: string, imageUrl: string) {
+  async addPortalPainelTraducao(episodeId: string, indice: number, language: string, imageUrl: string, panelId?: string) {
     return this.request<{ success: boolean; panel: any }>(`/portal/episodios/${episodeId}/paineis/${indice}/traducoes`, {
       method: 'PUT',
-      body: JSON.stringify({ language, imageUrl }),
+      body: JSON.stringify({ language, imageUrl, ...(panelId ? { panelId } : {}) }),
     });
   }
   async enviarPortalSerie(seriesId: string) {
