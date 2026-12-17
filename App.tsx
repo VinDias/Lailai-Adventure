@@ -39,6 +39,7 @@ import GuestAccountPrompt from './components/GuestAccountPrompt';
 import { useCamadaVoltar } from './utils/pilhaVoltar';
 import MeuEstudioCard from './components/MeuEstudioCard';
 import PortalEstudio from './components/PortalEstudio';
+import { LorwriterProvider, useLorwriter } from './components/LorwriterNoEstudio';
 import ParentalSettings from './components/ParentalSettings';
 import { videoDoEpisodio } from './utils/videoDoEpisodio';
 
@@ -73,6 +74,8 @@ const App: React.FC = () => {
   // acesso) continua caindo no login.
   const [authModoInicial, setAuthModoInicial] = useState<'login' | 'register'>('login');
   const [user, setUser] = useState<User | null>(null);
+  const lorwriter = useLorwriter();
+  useEffect(() => { lorwriter.definirConta(user ? String(user.id) : null); }, [user, lorwriter]);
   const [activeVideo, setActiveVideo] = useState<Video | null>(null);
   const [activeWebtoon, setActiveWebtoon] = useState<Webtoon | null>(null);
   const [activeSeries, setActiveSeries] = useState<any>(null);
@@ -401,6 +404,8 @@ const App: React.FC = () => {
   };
 
   const handleLogout = () => {
+    if (!lorwriter.podeSair()) return;
+    lorwriter.encerrar();
     api.logout();
     purgeLegacyTokens();
     leaveGuestMode();
@@ -409,6 +414,7 @@ const App: React.FC = () => {
   };
 
   const handleAccountDeleted = () => {
+    lorwriter.encerrar();
     api.setToken('');
     purgeLegacyTokens();
     leaveGuestMode();
@@ -783,4 +789,7 @@ const NavBtn = ({ active, onClick, icon, label }: any) => (
   </button>
 );
 
-export default App;
+// O Lorwriter fica acima do App: nenhuma troca de tela desmonta o texto em edição.
+const AppComLorwriter: React.FC = () => <LorwriterProvider><App /></LorwriterProvider>;
+
+export default AppComLorwriter;

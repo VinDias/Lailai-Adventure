@@ -197,6 +197,9 @@ app.use(compression());
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 300,
+  // O Lorwriter grava sozinho enquanto o autor escreve (3 pedidos por gravação):
+  // dentro deste teto, escrever bloquearia o site inteiro para o autor.
+  skip: (req) => /^\/lorwriter(\/|$)/i.test(req.path),
   message: { error: "Muitas requisições originadas deste IP." }
 });
 
@@ -216,9 +219,18 @@ const loginLimiter = process.env.NODE_ENV === 'test'
 const accountLimiter = require('./middlewares/accountLimiter');
 
 app.use("/api", globalLimiter);
+app.use("/api/lorwriter", rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3000,
+  message: { error: "Muitas requisições originadas deste IP." }
+}));
 
 // 8. CONFIGURAÇÕES EXPRESS E PARSERS
 app.use(cookieParser());
+// Lorwriter (fase 8): o texto de um projeto chega a 5 milhoes de caracteres, mais
+// que o teto global. So esta rota ganha o limite maior; o corpo ja lido nao e
+// lido de novo pelo parser global abaixo.
+app.use("/api/lorwriter", express.json({ limit: '7mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
@@ -290,6 +302,7 @@ app.use("/api/bunny", require("./routes/bunnyWebhook"));
 app.use("/api/envio-episodio", require("./routes/envioEpisodio")); // Fase 7 frente A: envio da pasta do episodio
 app.use("/api/edicao-paineis", require("./routes/edicaoPaineis")); // Fase 7 frente A: edicao dos paineis um a um
 app.use("/api/midia-idioma", require("./routes/midiaPorIdioma")); // Fase 7 frente B: legendas e capas por idioma
+app.use("/api/lorwriter", require("./routes/lorwriter")); // Fase 8 frente 3: armazenamento do Lorwriter no servidor
 app.use("/api/content", require("./routes/content"));
 app.use("/api/content", require("./routes/sinalizacao")); // Fase 5 Bloco 3: sinalizar conteudo (leitor)
 app.use("/api/channels", require("./routes/channels"));
@@ -712,6 +725,19 @@ if (process.env.SENTRY_DSN) {
 }
 
 // 11. FRONTEND STATIC SERVING & FALLBACK
+// Lorwriter (Fase 8, frente 3): build do repositório dele (`npm run build:lorflux`)
+// copiado para lorwriter-dist/. Vem antes do fallback da Lorflux, que senão
+// abriria a própria Lorflux dentro da moldura do Meu Estúdio.
+const LORWRITER_DIST = process.env.LORWRITER_DIST || path.join(__dirname, "lorwriter-dist");
+app.use("/lorwriter/assets", express.static(path.join(LORWRITER_DIST, "assets"), { immutable: true, maxAge: "1y", fallthrough: true }), (req, res) => {
+  res.status(404).type("text").send("Arquivo não encontrado.");
+});
+app.get(/^\/lorwriter(\/.*)?$/, (req, res) => {
+  const index = path.join(LORWRITER_DIST, "index.html");
+  if (!fs.existsSync(index)) return res.status(503).type("text").send("Lorwriter indisponível.");
+  res.set("Cache-Control", "no-cache");
+  res.sendFile(index, { cacheControl: false });
+});
 app.use(express.static(path.join(__dirname, "frontend-dist")));
 app.use(express.static(path.join(__dirname, 'dist')));
 

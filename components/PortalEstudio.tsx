@@ -5,6 +5,7 @@ import type { RevisaoResumo, EdicaoResumo } from '../services/api';
 import { useT } from '../contexts/I18nContext';
 import type { TFunction } from '../contexts/I18nContext';
 import { useCamadaVoltar } from '../utils/pilhaVoltar';
+import { useLorwriter } from './LorwriterNoEstudio';
 import { NOME_BOTAO } from '../utils/contentTypeLabels';
 import { formatarValorMonetario } from '../utils/currency';
 import ImageWithFallback from './ImageWithFallback';
@@ -101,6 +102,7 @@ const tituloNormalizado = (texto: unknown) => String(texto ?? '').normalize('NFC
 const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
   const t = useT();
   const [aba, setAba] = useState<Aba>('numeros');
+  const { abrir: abrirLorwriter } = useLorwriter();
 
   // ─── Sessão / canais do usuário ────────────────────────────────────────
   const [canais, setCanais] = useState<{ channelId: string; name: string; avatar: string | null; obras: number; pendentes: number; mensagensNaoLidas: number }[] | null>(null);
@@ -867,6 +869,12 @@ const PortalEstudio: React.FC<PortalEstudioProps> = ({ onClose }) => {
             {label}
           </button>
         ))}
+        <button
+          onClick={abrirLorwriter}
+          className="px-4 sm:px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all bg-white/5 text-zinc-400 border border-white/10 hover:text-[var(--text-color)]"
+        >
+          {t('portal.tabLorwriter')}
+        </button>
       </nav>
 
       {/* MEDIO 2: seletor de canal, só quando o usuário tem mais de um canal

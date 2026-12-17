@@ -4,6 +4,7 @@
 node_modules
 logs
 dist
+lorwriter-dist
 uploads/*
 !uploads/.gitkeep
 guide.md

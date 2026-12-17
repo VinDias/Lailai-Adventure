@@ -338,7 +338,8 @@ describe('Meu Estúdio no celular', () => {
     expect(abas.tagName).toBe('NAV');
     expect(abas).toHaveClass('flex', 'flex-wrap', 'px-4', 'sm:px-8');
     expect(abas).not.toHaveClass('px-8');
-    expect(within(abas).getAllByRole('button')).toHaveLength(3);
+    // Eram 3 até 16/12/2026; a quarta abre o Lorwriter (Fase 8, frente 3).
+    expect(within(abas).getAllByRole('button')).toHaveLength(4);
     for (const aba of within(abas).getAllByRole('button')) {
       expect(aba).toHaveClass('px-4', 'sm:px-5');
       expect(aba).not.toHaveClass('px-5');
