@@ -452,6 +452,33 @@ uma passando sem o defeito e falhando com ele.
 - (e) Corrida de milissegundos entre salvar e descartar.
 - (f) "Convertendo" não tem prazo máximo além da varredura.
 
+## 19/12/2026: coleções de obras e capítulos (projeto 806283, recurso novo)
+
+Não é conserto: é recurso novo, registrado aqui porque mexe em três pontos onde
+um bug custa caro (acesso a conteúdo pago, upload de usuário e o `index.html`
+que o servidor entrega). O que cada regra dita ao cliente tem teste; todos
+foram provados em 19/12 numa cópia no scratchpad, reintroduzindo o defeito e
+exigindo a falha (16 de 16 pegaram).
+
+| Regra | Teste | Defeito reintroduzido (falha) |
+|---|---|---|
+| a tela pública nunca leva painel, vídeo ou áudio, nem de item Premium | `tests/backend/colecoes.test.js` "item Premium aparece como vitrine..." | trazer `panels` e `video_url` na resposta |
+| classificação etária e controle dos pais escondem o item | "classificação etária e controle dos pais..." | tirar o filtro parental da consulta |
+| capítulo Premium, obra Premium e obra fechada seguem barrados dentro da coleção | "a coleção nunca libera conteúdo pago..." (abre pelo fluxo de sempre: 403 + oferta do bilhete) | não tem mutação própria: a coleção não chama a porta de autorização, ela nunca abre nada |
+| só o dono edita, reordena, tira item e apaga (admin também leva 403) | "só o dono mexe na coleção" | tirar a checagem do dono; tratar admin como dono |
+| obra ou capítulo apagado, despublicado ou escondido não quebra | "obra ou capítulo que saiu do ar..." | confiar que a obra existe (6 testes caem) |
+| capa conferida pelo conteúdo, JPEG 1200x630, 5 MB | "capa" | aceitar o que o navegador diz (gif/svg disfarçado passava) |
+| item repetido não entra, nem com dois pedidos juntos | "itens..." | tirar a guarda atômica do `$push` |
+| a lista só reordena com a ordem completa | "reordenar" | aceitar qualquer lista |
+| card nas redes: og:title, og:image, og:url com o texto escapado | `tests/backend/colecaoMeta.test.js` | ler `dist` antes de `frontend-dist` (pegaria o build velho); registrar a rota depois do `express.static` |
+| link abre a coleção sem conta, também sob StrictMode, e o login volta para ela | `tests/frontend/colecoesApp.test.tsx` | não guardar o id da URL; ignorar o retorno do login; mandar o visitante ao login |
+| a tela só mostra controles ao dono; o seletor não oferece capítulo em rascunho; o link é do `www` | `colecaoTela.test.tsx`, `colecaoLink.test.ts` | idem |
+
+Sem teste (só em produção ou no aparelho): o card real no WhatsApp, Instagram, X
+e Facebook (cache e recorte de cada rede); a abertura no app Android com o app
+instalado; se o nginx da VPS entrega `/colecao/:id` ao Node (roteiro em
+`docs/deploy-colecoes-2026-12-19/ROTEIRO.md` no repositório do Fellipe, fora do git).
+
 ## 19/12/2026: a obra pedida que não estava na lista da aba (foco calado)
 
 Achado ao fazer o anúncio que abre obra ou capítulo (projeto 805968). O foco
