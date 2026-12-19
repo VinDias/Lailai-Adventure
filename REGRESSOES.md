@@ -494,6 +494,15 @@ defeito (24 de 24 pegaram). Testes em `tests/backend/colecoesRevisao.test.js`,
 | seletor: busca sem try/catch, resposta fora de ordem, "já está" lido do texto, diálogo sem aria-modal e sem foco | código `item_ja_na_colecao`, `vivo` por consulta, `aria-modal`, foco, Escape | "colecaoTela": cada um dos 5 provado |
 | "vazio" junto do erro em Minhas coleções; tipo errado no teste (`getSignedUrl`) | `!erro`; nome certo do método | "erro ao carregar"; `tsc` limpo |
 
+Segunda revisão (19/12): o conserto do limite de capa tinha criado um defeito: o
+app (`enviarColecao`) manda FormData SEMPRE, mesmo sem capa, e o limite só
+pulava o que não era multipart, então criar ou editar sem capa gastava a cota
+(teto 2: 201, 201, 429, 429) e o teste passava porque enviava JSON. Agora o
+limite roda depois do multer e pula `!req.file`; o teste manda multipart sem
+arquivo. Provado: com o `skip` antigo e com limite sem `skip`, o teste falha.
+Junto: busca do admin por criador só a partir de 2 letras, e corte em 200
+pessoas avisado na resposta e no painel (provado sem a regra e sem o aviso).
+
 Fora do conserto: nome e foto do criador na tela pública (decisão de produto do
 Fellipe) e a moderação reativa (sem denúncia).
 

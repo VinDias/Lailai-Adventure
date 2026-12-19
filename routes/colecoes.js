@@ -56,7 +56,7 @@ router.get('/minhas', verifyToken, async (req, res) => {
   } catch (err) { responder(res, err, 'GET /minhas'); }
 });
 
-router.post('/', verifyToken, limiteDeCapa, receberCapa, async (req, res) => {
+router.post('/', verifyToken, receberCapa, limiteDeCapa, async (req, res) => {
   try {
     res.status(201).json(await colecoes.criar(req.user, req.body || {}, req.file));
   } catch (err) { responder(res, err, 'POST /'); }
@@ -92,7 +92,7 @@ router.delete('/:id/capa', verifyToken, async (req, res) => {
   } catch (err) { responder(res, err, 'DELETE /:id/capa'); }
 });
 
-router.put('/:id', verifyToken, limiteDeCapa, receberCapa, async (req, res) => {
+router.put('/:id', verifyToken, receberCapa, limiteDeCapa, async (req, res) => {
   try {
     res.json(await colecoes.atualizar(req.user, req.params.id, req.body || {}, req.file));
   } catch (err) { responder(res, err, 'PUT /:id'); }

@@ -4,7 +4,8 @@
  *  - limiteDeCapa: envio de capa por USUÁRIO, 20 por hora (POST / e PUT /:id com
  *    arquivo). Cada envio faz o sharp redimensionar até 5 MB e grava no Bunny;
  *    sem teto, uma conta só gastaria CPU e armazenamento sem parar. Só conta
- *    pedido multipart (editar título e reordenar não gastam a cota).
+ *    pedido que traz arquivo (`req.file`, depois do multer): o app manda multipart
+ *    mesmo sem capa, e editar título ou criar sem capa não gastam a cota.
  *  - limiteDoCard: GET /colecao/:id (fora de /api, portanto fora do limite
  *    global), por IP, 240 por minuto. Passou disso, a rota NÃO responde 429: ela
  *    devolve o index.html puro (200) sem consultar o banco. Assim o robô das redes
@@ -35,7 +36,9 @@ const limiteDeCapa = comLigaDesliga(rateLimit({
   legacyHeaders: false,
   // Depois de verifyToken: req.user sempre existe, a chave nunca cai em IP.
   keyGenerator: (req) => String(req.user.id),
-  skip: (req) => !req.is('multipart/form-data'),
+  // Depois do multer (receberCapa): conta só pedido que TRAZ arquivo. Não basta olhar
+  // o Content-Type: o app sempre manda multipart (FormData), mesmo sem capa.
+  skip: (req) => !req.file,
   message: { error: 'Muitos envios de capa em pouco tempo. Tente de novo mais tarde.', code: 'muitos_envios_de_capa' },
 }));
 

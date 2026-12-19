@@ -943,7 +943,7 @@ class ApiService {
 
   async adminColecoes(q: string, pagina = 1) {
     const qs = new URLSearchParams({ q, pagina: String(pagina) });
-    return this.request<{ itens: (ColecaoResumo & { criador: string; createdAt: string })[]; pagina: number; temMais: boolean }>(`/admin/colecoes?${qs}`);
+    return this.request<{ itens: (ColecaoResumo & { criador: string; createdAt: string })[]; pagina: number; temMais: boolean; aviso?: string }>(`/admin/colecoes?${qs}`);
   }
 
   async adminTirarCapaDaColecao(id: string) {

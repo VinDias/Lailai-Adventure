@@ -34,6 +34,7 @@ const LIMITES = {
   colecoesPorUsuario: 50,
   capaBytes: 5 * 1024 * 1024,
   porPaginaAdmin: 20,
+  criadoresNaBusca: 200,
 };
 const FORMATOS_DE_CAPA = ['jpeg', 'png', 'webp'];
 const CAPA_LARGURA = 1200;
@@ -364,11 +365,22 @@ const escaparRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 async function listarParaAdmin({ q, pagina } = {}) {
   const texto = typeof q === 'string' ? q.trim().slice(0, 100) : '';
   let filtro = {};
+  let aviso;
   if (texto) {
     const rx = { $regex: escaparRegex(texto), $options: 'i' };
-    // Acha também pelo nome de quem criou (o admin costuma partir da pessoa).
-    const pessoas = await User.find({ nome: rx }).select('_id').limit(200).lean();
-    filtro = pessoas.length ? { $or: [{ title: rx }, { ownerId: { $in: pessoas.map(u => u._id) } }] } : { title: rx };
+    filtro = { title: rx };
+    // Acha também pelo nome de quem criou (o admin costuma partir da pessoa), mas só
+    // a partir de 2 letras: com 1 letra quase todo mundo casa e a lista de pessoas
+    // seria cortada sem ninguém saber. Mesmo com 2, se passar de 200 pessoas o corte
+    // é avisado na resposta.
+    if (texto.length >= 2) {
+      const pessoas = await User.find({ nome: rx }).select('_id').limit(LIMITES.criadoresNaBusca + 1).lean();
+      if (pessoas.length > LIMITES.criadoresNaBusca) {
+        pessoas.pop();
+        aviso = `Muitas pessoas com esse nome: a busca pelo criador olhou só ${LIMITES.criadoresNaBusca}. Digite mais letras.`;
+      }
+      if (pessoas.length) filtro = { $or: [{ title: rx }, { ownerId: { $in: pessoas.map(u => u._id) } }] };
+    }
   }
   const n = Number.parseInt(pagina, 10) >= 1 ? Math.min(Number.parseInt(pagina, 10), 1000) : 1;
   const itens = await Colecao.find(filtro).sort({ createdAt: -1 }).skip((n - 1) * LIMITES.porPaginaAdmin).limit(LIMITES.porPaginaAdmin + 1).lean();
@@ -378,6 +390,7 @@ async function listarParaAdmin({ q, pagina } = {}) {
     itens: itens.slice(0, LIMITES.porPaginaAdmin).map(c => ({ ...resumo(c), criador: nomeDe.get(String(c.ownerId)) || '', createdAt: c.createdAt })),
     pagina: n,
     temMais: itens.length > LIMITES.porPaginaAdmin,
+    ...(aviso ? { aviso } : {}),
   };
 }
 

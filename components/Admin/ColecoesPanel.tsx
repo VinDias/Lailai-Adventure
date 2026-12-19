@@ -16,6 +16,7 @@ const ColecoesPanel: React.FC = () => {
   const [itens, setItens] = useState<Linha[]>([]);
   const [temMais, setTemMais] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
@@ -23,6 +24,7 @@ const ColecoesPanel: React.FC = () => {
       const r = await api.adminColecoes(q.trim(), pagina);
       setItens(r.itens);
       setTemMais(r.temMais);
+      setAviso(r.aviso || null);
       setErro(null);
     } catch (e: any) { setErro(e?.message || 'Não foi possível carregar as coleções.'); }
   }, [q, pagina]);
@@ -54,8 +56,9 @@ const ColecoesPanel: React.FC = () => {
         <h2 className="text-3xl font-black tracking-tighter">Coleções</h2>
         <p className="text-zinc-500 text-xs mt-1">Remova a capa imprópria ou a coleção inteira. Quem edita é o dono.</p>
       </header>
-      <input value={q} onChange={e => { setQ(e.target.value); setPagina(1); }} placeholder="Buscar pelo título" aria-label="Buscar coleção pelo título"
+      <input value={q} onChange={e => { setQ(e.target.value); setPagina(1); }} placeholder="Buscar pelo título ou pelo nome de quem criou" aria-label="Buscar coleção pelo título"
         className="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-sm" />
+      {aviso && <p role="status" className="text-xs font-bold text-amber-400">{aviso}</p>}
       {erro && <p role="alert" className="text-xs font-bold text-rose-400">{erro}</p>}
       <ul className="space-y-3">
         {itens.map(c => (

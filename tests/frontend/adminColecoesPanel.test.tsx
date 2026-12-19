@@ -55,6 +55,12 @@ describe('ColecoesPanel', () => {
     await waitFor(() => expect(api.adminExcluirColecao).toHaveBeenCalledWith('c2'));
   });
 
+  it('mostra o aviso quando a busca pelo criador foi cortada', async () => {
+    vi.mocked(api.adminColecoes).mockResolvedValue({ itens: linhas, pagina: 1, temMais: false, aviso: 'Muitas pessoas com esse nome: digite mais letras.' } as any);
+    render(<ColecoesPanel />);
+    expect(await screen.findByRole('status')).toHaveTextContent('Muitas pessoas com esse nome');
+  });
+
   it('a busca pelo título volta à primeira página; o erro da API aparece', async () => {
     render(<ColecoesPanel />);
     await screen.findByText('Com capa');

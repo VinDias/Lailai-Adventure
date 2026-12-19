@@ -185,6 +185,22 @@ describe('busca do admin também pelo nome do criador', () => {
     expect(await busca('ninguem')).toEqual([]);
     expect(await busca('.*')).toEqual([]); // regex escapado, também no nome
   });
+
+  it('1 letra busca só pelo título (não olha nomes); passou de 200 pessoas, a resposta AVISA o corte', async () => {
+    await Colecao.create({ ownerId: idOutro, title: 'Domingo' }); // criador "Beatriz Souza"
+    const r1 = await request(app).get('/api/admin/colecoes').query({ q: 'z' }).set(admin());
+    expect(r1.body.itens).toEqual([]); // "Beatriz Souza" tem z, mas 1 letra não olha o criador
+    expect(r1.body.aviso).toBeUndefined();
+
+    await User.insertMany(Array.from({ length: 205 }, (_, i) => ({ email: `mass${i}@x.test`, passwordHash: 'x', nome: `Massa ${i}`, role: 'user' })));
+    const r2 = await request(app).get('/api/admin/colecoes').query({ q: 'massa' }).set(admin());
+    expect(r2.status).toBe(200);
+    expect(r2.body.aviso).toMatch(/Muitas pessoas com esse nome/);
+    const r3 = await request(app).get('/api/admin/colecoes').query({ q: 'beatriz' }).set(admin());
+    expect(r3.body.aviso).toBeUndefined();
+    expect(r3.body.itens.map(c => c.title)).toEqual(['Domingo']);
+    await User.deleteMany({ email: /^mass\d+@x\.test$/ });
+  });
 });
 
 describe('limite de envio de capa: 20 por hora por usuário (aqui com teto 2 para provar)', () => {
@@ -207,12 +223,21 @@ describe('limite de envio de capa: 20 por hora por usuário (aqui com teto 2 par
     expect(await Colecao.countDocuments({})).toBe(1);
   });
 
-  it('pedido SEM arquivo não gasta a cota (criar, editar texto, reordenar, tirar capa)', async () => {
+  it('pedido SEM arquivo não gasta a cota, nem o multipart que o app SEMPRE manda (FormData sem capa)', async () => {
     const id = (await criar()).body._id;
     for (let i = 0; i < 5; i++) {
+      // JSON (cliente antigo ou outra ferramenta)
       expect((await request(app).put(`/api/colecoes/${id}`).set(dono()).send({ title: `T${i}` })).status).toBe(200);
       expect((await criar()).status).toBe(201);
+      // multipart sem arquivo: o que o services/api.ts (enviarColecao) faz toda vez
+      expect((await request(app).put(`/api/colecoes/${id}`).set(dono()).field('title', `M${i}`)).status).toBe(200);
+      expect((await request(app).post('/api/colecoes').set(dono()).field('title', `N${i}`).field('description', 'sem capa')).status).toBe(201);
     }
+    expect(subidos).toHaveLength(0);
+    // e a cota inteira continua disponível para quem manda capa de verdade
+    const buf = await png();
+    for (let i = 0; i < 2; i++) expect((await comCapa().attach('capa', buf, { filename: 'a.png', contentType: 'image/png' })).status).toBe(201);
+    expect((await comCapa().attach('capa', buf, { filename: 'a.png', contentType: 'image/png' })).status).toBe(429);
   });
 
   it('é por usuário: quem estourou não atrapalha a outra conta', async () => {
