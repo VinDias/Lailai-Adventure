@@ -695,7 +695,10 @@ router.get('/ads', async (req, res) => {
     }).lean();
     // Fase 8, item 2: anúncio com vídeo enviado no cadastro sai com a URL
     // assinada do vídeo convertido; sem vídeo, sai exatamente como antes.
-    res.json(await require('../services/anuncioVideoService').prepararParaOSite(ads));
+    // Projeto 805968: anúncio que abre obra ou capítulo da Lorflux sai com o
+    // destino resolvido agora (despublicado cai na obra ou no catálogo).
+    const prontos = await require('../services/anuncioVideoService').prepararParaOSite(ads);
+    res.json(await require('../services/anuncioDestinoService').resolverParaOSite(prontos));
   } catch (err) {
     res.json([]); // fallback vazio se modelo não existir ainda
   }

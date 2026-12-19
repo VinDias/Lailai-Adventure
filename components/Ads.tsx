@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { hasAdConsent, loadAdSense, CONSENT_EVENT } from '../utils/consent';
 import { useT } from '../contexts/I18nContext';
+import { destinoInterno, anuncioClicavel, abrirDestinoDoAnuncio } from '../utils/destinoAnuncio';
 
 const DEFAULT_CLIENT = 'ca-pub-5972610130504852';
 
@@ -73,15 +74,27 @@ const Ads: React.FC = () => {
   // pequena (max-h-32) que cortava a arte e o cliente reprovou.
   if (!ownAd) return null;
 
+  // Projeto 805968: obra ou capítulo da Lorflux abre dentro do app, sem aba nova.
+  const destino = destinoInterno(ownAd);
+  const clicavel = anuncioClicavel(ownAd);
+
   return (
     <div className="w-full my-4 rounded-2xl overflow-hidden border border-white/5 shadow-lg">
       <a
-        href={ownAd.link_url || undefined}
-        target="_blank"
+        href={destino ? undefined : ownAd.link_url || undefined}
+        target={destino ? undefined : '_blank'}
         rel="noopener noreferrer"
-        onClick={() => { if (ownAd.link_url) api.trackAdClick(ownAd._id || ownAd.id); }}
+        role={destino ? 'link' : undefined}
+        data-testid="anuncio-banner"
+        tabIndex={destino ? 0 : undefined}
+        onKeyDown={(e) => { if (destino && e.key === 'Enter') { api.trackAdClick(ownAd._id || ownAd.id); abrirDestinoDoAnuncio(destino); } }}
+        onClick={(e) => {
+          if (!clicavel) return;
+          api.trackAdClick(ownAd._id || ownAd.id);
+          if (destino) { e.preventDefault(); abrirDestinoDoAnuncio(destino); }
+        }}
         className="block relative aspect-video bg-zinc-900"
-        style={{ cursor: ownAd.link_url ? 'pointer' : 'default' }}
+        style={{ cursor: clicavel ? 'pointer' : 'default' }}
       >
         <img src={ownAd.image_url} alt={ownAd.title || 'Anúncio'} className="w-full h-full object-cover" />
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pt-8 pb-3">

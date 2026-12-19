@@ -32,6 +32,7 @@ import { useI18n, useT } from './contexts/I18nContext';
 import { LANG_OPTIONS } from './i18n/translations';
 import { migrarProgressoDoVisitante } from './utils/claimProgress';
 import { parseDeepLink, DeepLink } from './utils/deepLink';
+import { EVENTO_DESTINO_ANUNCIO, DestinoDoAnuncio } from './utils/destinoAnuncio';
 import { parseSuperReaderReturn } from './utils/superReaderReturn';
 import { parseBilheteReturn } from './utils/bilheteReturn';
 import { isGuestMode, enterGuestMode, leaveGuestMode } from './utils/guestMode';
@@ -84,6 +85,8 @@ const App: React.FC = () => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [agendaOpen, setAgendaOpen] = useState(false);
   const [pendingSeriesFocus, setPendingSeriesFocus] = useState<string | null>(null);
+  // Projeto 805968: capítulo pedido pelo anúncio (junto com pendingSeriesFocus).
+  const [pendingEpisodeFocus, setPendingEpisodeFocus] = useState<string | null>(null);
   const [booting, setBooting] = useState(true);
   const [legalOpen, setLegalOpen] = useState(false);
   const [legalTab, setLegalTab] = useState<'privacy' | 'terms'>('privacy');
@@ -279,6 +282,34 @@ const App: React.FC = () => {
     setPinRecoveryToken(token);
     setView(ViewMode.PROFILE);
   }, [user]);
+
+  // Catálogo inicial: a "página segura" do anúncio cuja obra saiu do ar ou
+  // não abre para este leitor (filtro parental). Projeto 805968.
+  const irParaOCatalogo = () => {
+    setPendingSeriesFocus(null);
+    setPendingEpisodeFocus(null);
+    setView(ViewMode.HQCINE);
+  };
+
+  // Projeto 805968: clique no anúncio que abre obra ou capítulo da Lorflux
+  // (utils/destinoAnuncio.ts). Fecha o player ou o leitor, vai para a aba da
+  // obra e a abre (no capítulo, se houver). Obra fora do ar: catálogo.
+  useEffect(() => {
+    const aoClicar = (e: Event) => {
+      const d = (e as CustomEvent<DestinoDoAnuncio>).detail;
+      if (!d) return;
+      setSearchOpen(false);
+      setAgendaOpen(false);
+      if (d.tipo === 'catalogo') { irParaOCatalogo(); return; }
+      if (d.contentType === 'hiqua') setView(ViewMode.HIQUA);
+      else if (d.contentType === 'vcine') setView(ViewMode.VCINE);
+      else setView(ViewMode.HQCINE);
+      setPendingEpisodeFocus(d.tipo === 'capitulo' ? d.episodeId : null);
+      setPendingSeriesFocus(d.seriesId);
+    };
+    window.addEventListener(EVENTO_DESTINO_ANUNCIO, aoClicar);
+    return () => window.removeEventListener(EVENTO_DESTINO_ANUNCIO, aoClicar);
+  }, []);
 
   const handleLogin = async (u: User) => {
     // Capturado ANTES do setUser e de qualquer await: se havia deep link (ou
@@ -521,6 +552,7 @@ const App: React.FC = () => {
     if (contentType === 'hiqua') setView(ViewMode.HIQUA);
     else if (contentType === 'vcine') setView(ViewMode.VCINE);
     else if (contentType === 'hqcine') setView(ViewMode.HQCINE);
+    setPendingEpisodeFocus(null);
     setPendingSeriesFocus(seriesId);
     setSearchOpen(false);
   };
@@ -554,7 +586,9 @@ const App: React.FC = () => {
           <HQCine
             user={user}
             focusSeriesId={pendingSeriesFocus}
-            onFocusConsumed={() => setPendingSeriesFocus(null)}
+            focusEpisodeId={pendingEpisodeFocus}
+            onFocusConsumed={() => { setPendingSeriesFocus(null); setPendingEpisodeFocus(null); }}
+            onObraIndisponivel={irParaOCatalogo}
             onOpenAgenda={() => setAgendaOpen(true)}
             onOpenSeriesElsewhere={handleSearchSelect}
             onOpen={(ep, series) => {
@@ -568,7 +602,9 @@ const App: React.FC = () => {
           <VFilm
             user={user}
             focusSeriesId={pendingSeriesFocus}
-            onFocusConsumed={() => setPendingSeriesFocus(null)}
+            focusEpisodeId={pendingEpisodeFocus}
+            onFocusConsumed={() => { setPendingSeriesFocus(null); setPendingEpisodeFocus(null); }}
+            onObraIndisponivel={irParaOCatalogo}
             onOpenAgenda={() => setAgendaOpen(true)}
             onOpenSeriesElsewhere={handleSearchSelect}
             onOpen={(ep, series) => {
@@ -582,7 +618,9 @@ const App: React.FC = () => {
           <HiQua
             user={user}
             focusSeriesId={pendingSeriesFocus}
-            onFocusConsumed={() => setPendingSeriesFocus(null)}
+            focusEpisodeId={pendingEpisodeFocus}
+            onFocusConsumed={() => { setPendingSeriesFocus(null); setPendingEpisodeFocus(null); }}
+            onObraIndisponivel={irParaOCatalogo}
             onOpenAgenda={() => setAgendaOpen(true)}
             onOpenSeriesElsewhere={handleSearchSelect}
             onOpen={(ep, series, episodes) => {

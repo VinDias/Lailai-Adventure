@@ -13,6 +13,12 @@ const AdSchema = new mongoose.Schema({
   // Toca só no anúncio de tela cheia (pulável); a imagem vira a capa.
   video_id: { type: String, default: null },
   link_url: { type: String },
+  // Projeto 805968 (seletor de obra ou capítulo): destino DENTRO da Lorflux.
+  // Guarda o ID, nunca a URL pronta: o site resolve na hora de mostrar
+  // (services/anuncioDestinoService.js). Capítulo despublicado cai na obra;
+  // obra despublicada cai no catálogo. Com destino interno, link_url fica vazio.
+  obra_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Series' },
+  capitulo_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Episode' },
   advertiser: { type: String },
   // Fase 7 B3: 'terceiro' = anúncio de quem paga a Lorflux; 'promocao' = divulgação
   // das produções da própria Lorflux (não gera receita, não entra no pool de

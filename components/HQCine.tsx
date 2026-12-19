@@ -21,7 +21,12 @@ interface HQCineProps {
   user: User | null;
   onOpen: (ep: Episode, s: Series) => void;
   focusSeriesId?: string | null;
+  // Projeto 805968: anúncio que abre um capítulo. Com ele, a obra abre direto no capítulo.
+  focusEpisodeId?: string | null;
   onFocusConsumed?: () => void;
+  // A obra pedida não abre para este leitor (fora do ar, filtro parental):
+  // quem chamou leva ao catálogo, em vez de nada acontecer.
+  onObraIndisponivel?: () => void;
   onOpenAgenda?: () => void;
   // Abre uma obra em OUTRA tela (usado pela CanalPublico — a obra clicada
   // pode ser de qualquer content_type, não só hqcine). Opcional para não
@@ -30,7 +35,7 @@ interface HQCineProps {
   onOpenSeriesElsewhere?: (seriesId: string, contentType?: string) => void;
 }
 
-const HQCine: React.FC<HQCineProps> = ({ user, onOpen, focusSeriesId, onFocusConsumed, onOpenAgenda, onOpenSeriesElsewhere }) => {
+const HQCine: React.FC<HQCineProps> = ({ user, onOpen, focusSeriesId, focusEpisodeId, onObraIndisponivel, onFocusConsumed, onOpenAgenda, onOpenSeriesElsewhere }) => {
   const t = useT();
   const { lang } = useI18n();
   const [series, setSeries] = useState<Series[]>([]);
@@ -170,14 +175,32 @@ const HQCine: React.FC<HQCineProps> = ({ user, onOpen, focusSeriesId, onFocusCon
     }
   };
 
+  // Obra pedida que não está na lista desta aba (a recomendação traz só uma
+  // parte do catálogo): busca na API. Obra de outra aba vai para a aba dela;
+  // obra fora do ar fica no catálogo (página segura, projeto 805968).
+  const abrirObraPeloId = (seriesId: string) => {
+    api.getSeriesById(seriesId).then((s: any) => {
+      if (!s) { onObraIndisponivel?.(); return; }
+      if (s.content_type && s.content_type !== 'hqcine' && onOpenSeriesElsewhere) onOpenSeriesElsewhere(seriesId, s.content_type);
+      else handleOpenSeries(s);
+    }).catch(() => onObraIndisponivel?.());
+  };
+
   useEffect(() => {
     if (!focusSeriesId || series.length === 0) return;
-    const target = series.find(s => s._id === focusSeriesId);
-    if (target) {
-      handleOpenSeries(target);
+    const seriesId = focusSeriesId;
+    // Projeto 805968: anúncio com capítulo abre o capítulo; capítulo que
+    // não abre (saiu do ar entre a lista e o clique) cai na obra.
+    if (focusEpisodeId) {
       onFocusConsumed?.();
+      handleContinuar(seriesId, focusEpisodeId).catch(() => abrirObraPeloId(seriesId));
+      return;
     }
-  }, [focusSeriesId, series]);
+    const target = series.find(s => s._id === seriesId);
+    onFocusConsumed?.();
+    if (target) handleOpenSeries(target);
+    else abrirObraPeloId(seriesId);
+  }, [focusSeriesId, focusEpisodeId, series]);
 
   // Botão voltar do Android: modal de detalhe da série conta como uma camada.
   useCamadaVoltar(!!selectedSeries, () => setSelectedSeries(null));
