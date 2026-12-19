@@ -39,10 +39,29 @@ const FORMATOS_DE_CAPA = ['jpeg', 'png', 'webp'];
 const CAPA_LARGURA = 1200;
 const CAPA_ALTURA = 630;
 
-function erro(status, mensagem) {
+/** `code` é para o app decidir pelo código, nunca pelo texto da mensagem (o mesmo
+ * campo que o services/api.ts já copia para o Error). */
+function erro(status, mensagem, code) {
   const e = new Error(mensagem);
   e.status = status;
+  if (code) e.code = code;
   return e;
+}
+
+/**
+ * Obra antiga (anterior às tags e à classificação) pode não ter os campos no
+ * documento. O filtro parental LANÇA se faltarem (fail-closed de propósito),
+ * o que aqui virava 500 ao adicionar. Só neste caminho completamos: tags
+ * ausentes = nenhuma; classificação ausente = não classificada (null), que o
+ * filtro trata como "young" e portanto some para visitante, kids e teen,
+ * igual ao que as listas do site já fazem. O filtro parental em si não muda.
+ */
+function comCamposDoFiltro(serie) {
+  return {
+    ...serie,
+    content_rating: serie.content_rating === undefined ? null : serie.content_rating,
+    tags: Array.isArray(serie.tags) ? serie.tags : [],
+  };
 }
 
 const idValido = (v) => typeof v === 'string' && /^[0-9a-fA-F]{24}$/.test(v);
@@ -96,10 +115,17 @@ async function enviarCapa(arquivo, ownerId) {
   return bunnyStorage.uploadBufferToStorage(jpeg, caminho, 'image/jpeg');
 }
 
-/** Apaga do Bunny uma capa do nosso CDN, sem derrubar quem chamou. */
+const PASTA_DAS_CAPAS = 'lorflux/colecoes/';
+
+/**
+ * Apaga do Bunny uma capa do nosso CDN, sem derrubar quem chamou. Só apaga
+ * dentro de lorflux/colecoes/: a URL da capa vem do banco, e um valor
+ * adulterado ou antigo (avatar, capa de obra, anúncio) nunca pode levar
+ * arquivo de outra área junto.
+ */
 async function apagarCapaSeNossa(url) {
   const caminho = url ? bunnyStorage.caminhoDaUrl(url) : null;
-  if (!caminho) return;
+  if (!caminho || !caminho.startsWith(PASTA_DAS_CAPAS)) return;
   try {
     await bunnyStorage.deleteFromStorage(caminho);
   } catch (e) {
@@ -128,14 +154,26 @@ async function listarMinhas(user) {
 
 async function criar(user, corpo, arquivo) {
   const textos = lerTextos(corpo, { parcial: false });
-  if ((await Colecao.countDocuments({ ownerId: user.id })) >= LIMITES.colecoesPorUsuario) {
-    throw erro(409, `Você já tem ${LIMITES.colecoesPorUsuario} coleções. Apague alguma para criar outra.`);
-  }
+  const limite = () => erro(409, `Você já tem ${LIMITES.colecoesPorUsuario} coleções. Apague alguma para criar outra.`, 'limite_de_colecoes');
+  // Atalho barato: quem já está no teto nem sobe a capa.
+  if ((await Colecao.countDocuments({ ownerId: user.id })) >= LIMITES.colecoesPorUsuario) throw limite();
   const capa = arquivo ? await enviarCapa(arquivo, user.id) : '';
+  let c;
   try {
-    const c = await Colecao.create({ ownerId: user.id, ...textos, cover_image: capa });
+    c = await Colecao.create({ ownerId: user.id, ...textos, cover_image: capa });
+    // O teto NÃO se garante só pela contagem de antes (dois pedidos juntos leem 49
+    // e criam os dois). Garante-se depois de gravar: cada pedido conta de novo e,
+    // se passou do teto, desfaz a PRÓPRIA coleção. O último a gravar sempre vê
+    // todas as outras, então o total nunca fica acima do teto (no pior caso dois
+    // pedidos simultâneos no limite recusam os dois, e o usuário tenta de novo).
+    if ((await Colecao.countDocuments({ ownerId: user.id })) > LIMITES.colecoesPorUsuario) {
+      await Colecao.deleteOne({ _id: c._id });
+      c = null;
+      throw limite();
+    }
     return resumo(c);
   } catch (e) {
+    if (c) await Colecao.deleteOne({ _id: c._id }).catch(() => {});
     await apagarCapaSeNossa(capa);
     throw e;
   }
@@ -182,7 +220,7 @@ async function adicionarItem(user, id, corpo) {
   if (!idValido(corpo.seriesId)) throw erro(404, 'Obra não encontrada.');
   const serie = await Series.findById(corpo.seriesId).lean();
   // 404 para apagada, rascunho e escondida pela classificação do leitor: não confirma que existe.
-  if (!serie || !serie.isPublished || !(await serieVisivelPara(user, serie))) throw erro(404, 'Obra não encontrada.');
+  if (!serie || !serie.isPublished || !(await serieVisivelPara(user, comCamposDoFiltro(serie)))) throw erro(404, 'Obra não encontrada.');
 
   const item = { tipo, seriesId: serie._id };
   let ja;
@@ -199,40 +237,49 @@ async function adicionarItem(user, id, corpo) {
   // Um passo só no banco: o limite e a duplicata não furam com dois pedidos ao mesmo tempo.
   const r = await Colecao.findOneAndUpdate(
     { _id: c._id, items: { $not: ja }, [`items.${LIMITES.itens - 1}`]: { $exists: false } },
-    { $push: { items: item } },
+    // $inc do __v: é o que faz uma reordenação que leu a lista ANTES desta
+    // gravação ser recusada (ver `reordenar`).
+    { $push: { items: item }, $inc: { __v: 1 } },
     { new: true },
   );
   if (!r) {
     const atual = await Colecao.findById(c._id).select('items').lean();
     if (!atual) throw erro(404, 'Coleção não encontrada.');
-    if ((atual.items || []).length >= LIMITES.itens) throw erro(409, `A coleção chegou a ${LIMITES.itens} itens.`);
-    throw erro(409, 'Este item já está na coleção.');
+    if ((atual.items || []).length >= LIMITES.itens) throw erro(409, `A coleção chegou a ${LIMITES.itens} itens.`, 'colecao_cheia');
+    throw erro(409, 'Este item já está na coleção.', 'item_ja_na_colecao');
   }
   return resumo(r);
 }
 
-/** `ordem` = os ids dos itens na ordem nova; tem de ser exatamente os itens que a coleção tem. */
+const MUDOU = 'A coleção mudou. Recarregue e tente de novo.';
+
+/**
+ * `ordem` = os ids dos itens na ordem nova; tem de ser exatamente os itens que a
+ * coleção tem. A gravação é CONDICIONADA à versão (`__v`) lida: adicionar e
+ * remover item incrementam o `__v` (ver `adicionarItem` e `removerItem`), então
+ * quem reordena sobre uma lista que já mudou leva 409 `colecao_mudou` em vez de
+ * sobrescrever e perder o item que entrou (ou ressuscitar o que saiu).
+ */
 async function reordenar(user, id, ordem) {
   const c = await colecaoDoDono(user, id);
   if (!Array.isArray(ordem) || ordem.some(i => typeof i !== 'string')) throw erro(400, 'Ordem inválida.');
   const atuais = c.items.map(i => String(i._id));
   const igual = ordem.length === atuais.length && new Set(ordem).size === ordem.length && ordem.every(i => atuais.includes(i));
-  if (!igual) throw erro(409, 'A coleção mudou. Recarregue e tente de novo.');
-  const porId = new Map(c.items.map(i => [String(i._id), i]));
-  c.items = ordem.map(i => porId.get(i));
-  try {
-    await c.save();
-  } catch (e) {
-    if (e && e.name === 'VersionError') throw erro(409, 'A coleção mudou. Recarregue e tente de novo.');
-    throw e;
-  }
-  return resumo(c);
+  if (!igual) throw erro(409, MUDOU, 'colecao_mudou');
+  const porId = new Map(c.items.map(i => [String(i._id), i.toObject()]));
+  const r = await Colecao.findOneAndUpdate(
+    { _id: c._id, __v: c.__v },
+    { $set: { items: ordem.map(i => porId.get(i)) }, $inc: { __v: 1 } },
+    { new: true },
+  );
+  if (!r) throw erro(409, MUDOU, 'colecao_mudou');
+  return resumo(r);
 }
 
 async function removerItem(user, id, itemId) {
   const c = await colecaoDoDono(user, id);
   if (!idValido(itemId)) throw erro(404, 'Item não encontrado.');
-  const r = await Colecao.findOneAndUpdate({ _id: c._id, 'items._id': itemId }, { $pull: { items: { _id: itemId } } }, { new: true });
+  const r = await Colecao.findOneAndUpdate({ _id: c._id, 'items._id': itemId }, { $pull: { items: { _id: itemId } }, $inc: { __v: 1 } }, { new: true });
   if (!r) throw erro(404, 'Item não encontrado.');
   return resumo(r);
 }
@@ -248,7 +295,9 @@ async function verPublica(user, id) {
   const c = await Colecao.findById(id).lean();
   if (!c) throw erro(404, 'Coleção não encontrada.');
   const ehDono = !!user && String(c.ownerId) === String(user.id);
-  const criador = await User.findById(c.ownerId).select('nome avatar').lean();
+  const criador = await User.findById(c.ownerId).select('nome avatar isActive').lean();
+  // Conta desativada (ou que não existe mais): a coleção sai do ar para todos.
+  if (!criador || criador.isActive === false) throw erro(404, 'Coleção não encontrada.');
 
   const seriesIds = [...new Set(c.items.map(i => String(i.seriesId)))];
   const episodeIds = c.items.filter(i => i.episodeId).map(i => String(i.episodeId));
@@ -294,13 +343,33 @@ async function verPublica(user, id) {
   };
 }
 
+/**
+ * Dados do cartão das redes (só título, descrição, capa e nome do criador).
+ * null = não gera card (id inválido, coleção inexistente ou de conta desativada):
+ * quem chama devolve o index.html puro.
+ */
+async function cardDaColecao(id) {
+  if (!idValido(id)) return null;
+  const c = await Colecao.findById(id).select('title description cover_image ownerId').lean();
+  if (!c) return null;
+  const dono = await User.findById(c.ownerId).select('nome isActive').lean();
+  if (!dono || dono.isActive === false) return null;
+  return { _id: c._id, title: c.title, description: c.description, cover_image: c.cover_image, criador: dono.nome };
+}
+
 // ─── moderação (admin) ─────────────────────────────────────────────────────
 
 const escaparRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function listarParaAdmin({ q, pagina } = {}) {
   const texto = typeof q === 'string' ? q.trim().slice(0, 100) : '';
-  const filtro = texto ? { title: { $regex: escaparRegex(texto), $options: 'i' } } : {};
+  let filtro = {};
+  if (texto) {
+    const rx = { $regex: escaparRegex(texto), $options: 'i' };
+    // Acha também pelo nome de quem criou (o admin costuma partir da pessoa).
+    const pessoas = await User.find({ nome: rx }).select('_id').limit(200).lean();
+    filtro = pessoas.length ? { $or: [{ title: rx }, { ownerId: { $in: pessoas.map(u => u._id) } }] } : { title: rx };
+  }
   const n = Number.parseInt(pagina, 10) >= 1 ? Math.min(Number.parseInt(pagina, 10), 1000) : 1;
   const itens = await Colecao.find(filtro).sort({ createdAt: -1 }).skip((n - 1) * LIMITES.porPaginaAdmin).limit(LIMITES.porPaginaAdmin + 1).lean();
   const donos = await User.find({ _id: { $in: itens.map(i => i.ownerId) } }).select('nome').lean();
@@ -346,6 +415,6 @@ async function apagarDoUsuario(userId) {
 module.exports = {
   LIMITES, erro, idValido,
   listarMinhas, criar, atualizar, tirarCapa, excluir,
-  adicionarItem, reordenar, removerItem, verPublica,
+  adicionarItem, reordenar, removerItem, verPublica, cardDaColecao,
   listarParaAdmin, removerCapaComoAdmin, excluirComoAdmin, apagarDoUsuario,
 };

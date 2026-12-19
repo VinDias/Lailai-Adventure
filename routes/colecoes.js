@@ -3,7 +3,7 @@
  * services/colecaoService.js.
  *
  *   GET    /api/colecoes/minhas               (login)  as coleções de quem pede
- *   POST   /api/colecoes                      (login)  cria; multipart: title, description, capa (opcional)
+ *   POST   /api/colecoes                      (login)  cria; multipart: title, description, capa (opcional; 20 envios de capa por hora por usuário)
  *   GET    /api/colecoes/:id                  (público) a tela da coleção
  *   PUT    /api/colecoes/:id                  (dono)   título, descrição e/ou capa nova
  *   DELETE /api/colecoes/:id                  (dono)
@@ -19,6 +19,7 @@ const verifyToken = require('../middlewares/verifyToken');
 const optionalAuth = require('../middlewares/optionalAuth');
 const logger = require('../utils/logger');
 const colecoes = require('../services/colecaoService');
+const { limiteDeCapa } = require('../middlewares/colecaoLimiters');
 
 // Capa: memória (o buffer vai para o sharp), até 5 MB. O tipo que o navegador
 // diz é só a primeira peneira; o serviço confere o conteúdo de verdade.
@@ -43,7 +44,7 @@ function receberCapa(req, res, next) {
 
 /** Erro do serviço (com status) vira resposta com o motivo; o resto, 500 genérico. */
 function responder(res, err, contexto) {
-  if (err && err.status) return res.status(err.status).json({ error: err.message });
+  if (err && err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   if (err && err.name === 'CastError') return res.status(404).json({ error: 'Coleção não encontrada.' });
   logger.error(`[Colecoes] ${contexto}`, err);
   return res.status(500).json({ error: 'Erro ao processar a coleção.' });
@@ -55,7 +56,7 @@ router.get('/minhas', verifyToken, async (req, res) => {
   } catch (err) { responder(res, err, 'GET /minhas'); }
 });
 
-router.post('/', verifyToken, receberCapa, async (req, res) => {
+router.post('/', verifyToken, limiteDeCapa, receberCapa, async (req, res) => {
   try {
     res.status(201).json(await colecoes.criar(req.user, req.body || {}, req.file));
   } catch (err) { responder(res, err, 'POST /'); }
@@ -91,7 +92,7 @@ router.delete('/:id/capa', verifyToken, async (req, res) => {
   } catch (err) { responder(res, err, 'DELETE /:id/capa'); }
 });
 
-router.put('/:id', verifyToken, receberCapa, async (req, res) => {
+router.put('/:id', verifyToken, limiteDeCapa, receberCapa, async (req, res) => {
   try {
     res.json(await colecoes.atualizar(req.user, req.params.id, req.body || {}, req.file));
   } catch (err) { responder(res, err, 'PUT /:id'); }
