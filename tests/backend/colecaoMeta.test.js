@@ -13,6 +13,12 @@
  *    o app Android sai da tela cheia quando a página responde erro);
  *  - as outras rotas do SPA seguem iguais, e a rota está registrada ANTES do
  *    express.static no server.js real.
+ *  - coleção de dono desativado (ou que não existe mais) não gera card: index puro;
+ *  - o index.html fica em memória e só é lido do disco de novo quando o arquivo
+ *    muda (mtime/tamanho); o build novo entra no pedido seguinte;
+ *  - limite próprio da rota (fora de /api): passou do teto por IP, a rota devolve
+ *    o index.html puro com 200 e SEM consultar o banco; nunca 429 (o robô das
+ *    redes não é barrado).
  * NÃO GARANTE: o que cada rede faz com a imagem (cache, recorte): isso só se vê
  * com o link real no ar (docs/deploy-colecoes-2026-12-19/ROTEIRO.md).
  */
@@ -198,5 +204,83 @@ describe('no server.js de verdade', () => {
     expect(rota).toBeGreaterThan(-1);
     expect(primeiroStatic).toBeGreaterThan(-1);
     expect(rota).toBeLessThan(primeiroStatic);
+  });
+});
+
+describe('coleção de dono desativado', () => {
+  it('não gera card (index puro, 200); reativado, o card volta', async () => {
+    const c = await colecao();
+    await User.updateOne({ _id: c.ownerId }, { isActive: false });
+    const r = await request(app).get(`/colecao/${c._id}`);
+    expect(r.status).toBe(200);
+    expect(r.text).toBe(INDEX);
+    await User.updateOne({ _id: c.ownerId }, { isActive: true });
+    expect(meta((await request(app).get(`/colecao/${c._id}`)).text, 'og:title')).toBe('Para ler à noite');
+  });
+
+  it('dono que não existe mais: index puro', async () => {
+    const c = await colecao();
+    await User.deleteMany({});
+    expect((await request(app).get(`/colecao/${c._id}`)).text).toBe(INDEX);
+  });
+});
+
+describe('index.html em memória', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('vários pedidos leem o disco uma vez só; quando o arquivo muda, o pedido seguinte já traz o novo', async () => {
+    const c = await colecao();
+    const leitura = vi.spyOn(fs, 'readFileSync');
+    const doIndex = () => leitura.mock.calls.filter(([f]) => String(f).endsWith('index.html')).length;
+    for (let i = 0; i < 5; i++) expect((await request(app).get(`/colecao/${c._id}`)).status).toBe(200);
+    expect(doIndex()).toBe(1);
+
+    pagina('frontend-dist', INDEX.replace('index-FRONT.js', 'index-NOVO-BUILD.js'));
+    const r = await request(app).get(`/colecao/${c._id}`);
+    expect(r.text).toContain('/assets/index-NOVO-BUILD.js');
+    expect(r.text).not.toContain('index-FRONT.js');
+    expect(meta(r.text, 'og:title')).toBe('Para ler à noite');
+    expect(doIndex()).toBe(2);
+  });
+
+  it('sem frontend-dist usa o dist; sem nenhum dos dois passa adiante (404 do servidor)', async () => {
+    fs.rmSync(path.join(raiz, 'frontend-dist'), { recursive: true });
+    const c = await colecao();
+    expect((await request(app).get(`/colecao/${c._id}`)).status).toBe(200); // cai no fallback do app de teste
+    pagina('dist', INDEX.replace('index-FRONT.js', 'index-DIST.js'));
+    expect((await request(app).get(`/colecao/${c._id}`)).text).toContain('index-DIST.js');
+  });
+});
+
+describe('limite próprio da rota do card (por IP, fora de /api)', () => {
+  beforeEach(() => { process.env.COLECOES_LIMITES = '1'; process.env.COLECOES_LIMITE_TESTE = '3'; });
+  afterEach(() => { delete process.env.COLECOES_LIMITES; delete process.env.COLECOES_LIMITE_TESTE; vi.restoreAllMocks(); });
+
+  it('passou do teto: index puro com 200 (nunca 429) e sem consultar o banco; dentro dele, o card sai', async () => {
+    const c = await colecao();
+    const banco = vi.spyOn(Colecao, 'findById');
+    const rs = [];
+    for (let i = 0; i < 6; i++) rs.push(await request(app).get(`/colecao/${c._id}`));
+    expect(rs.map(r => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(rs.slice(0, 3).every(r => meta(r.text, 'og:title') === 'Para ler à noite')).toBe(true);
+    expect(rs.slice(3).every(r => r.text === INDEX)).toBe(true);
+    expect(banco).toHaveBeenCalledTimes(3);
+  });
+
+  it('o limite é por IP e não afeta as outras rotas do SPA', async () => {
+    const c = await colecao();
+    for (let i = 0; i < 5; i++) await request(app).get(`/colecao/${c._id}`);
+    const outra = await request(app).get('/obra/123');
+    expect(outra.status).toBe(200);
+    expect(outra.text).toBe(INDEX);
+  });
+
+  it('uso normal (teto padrão de 240 por minuto) não aciona o limite: 30 pedidos seguidos todos com card', async () => {
+    delete process.env.COLECOES_LIMITE_TESTE;
+    const c = await colecao();
+    for (let i = 0; i < 30; i++) {
+      const r = await request(app).get(`/colecao/${c._id}`);
+      expect(meta(r.text, 'og:title')).toBe('Para ler à noite');
+    }
   });
 });

@@ -18,7 +18,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const mongoose = require('mongoose');
+const { criarLimiteDoCard } = require('../middlewares/colecaoLimiters');
 
 const IMAGEM_PADRAO = '/icons/icon-512.png';
 
@@ -38,11 +38,23 @@ function resumir(texto, max) {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
 
+// index.html em memória por arquivo, revalidado pelo mtime e pelo tamanho: o
+// build novo (assets primeiro, index.html por último) entra sozinho no pedido
+// seguinte, e o disco só é lido de novo quando o arquivo mudou.
+const cache = new Map();
+
 /** O index.html do que está no ar: frontend-dist primeiro, dist se não houver. */
 function lerIndex(raiz) {
   for (const pasta of ['frontend-dist', 'dist']) {
     const arquivo = path.join(raiz, pasta, 'index.html');
-    if (fs.existsSync(arquivo)) return fs.readFileSync(arquivo, 'utf8');
+    let st;
+    try { st = fs.statSync(arquivo); } catch { cache.delete(arquivo); continue; }
+    if (!st.isFile()) continue;
+    const guardado = cache.get(arquivo);
+    if (guardado && guardado.mtimeMs === st.mtimeMs && guardado.size === st.size) return guardado.html;
+    const html = fs.readFileSync(arquivo, 'utf8');
+    cache.set(arquivo, { mtimeMs: st.mtimeMs, size: st.size, html });
+    return html;
   }
   return null;
 }
@@ -90,22 +102,19 @@ function injetarMeta(html, colecao) {
 
 /** Registra GET /colecao/:id no app. `raiz` = a pasta do projeto (onde ficam frontend-dist e dist). */
 function registrar(app, raiz) {
-  app.get('/colecao/:id', async (req, res, next) => {
+  const servir = (res, html) => { res.set('Cache-Control', 'no-cache'); res.type('html').send(html); };
+  // Passou do teto por IP: index.html puro, sem banco, sem 429 (o robô das redes não é barrado).
+  const limite = criarLimiteDoCard((req, res, next) => {
+    const html = lerIndex(raiz);
+    if (html === null) return next();
+    servir(res, html);
+  });
+  app.get('/colecao/:id', limite, async (req, res, next) => {
     try {
       const html = lerIndex(raiz);
       if (html === null) return next();
-      let doc = null;
-      if (/^[0-9a-fA-F]{24}$/.test(req.params.id)) {
-        const Colecao = require('../models/Colecao');
-        const User = require('../models/User');
-        const c = await Colecao.findById(req.params.id).select('title description cover_image ownerId').lean();
-        if (c) {
-          const dono = await User.findById(c.ownerId).select('nome').lean();
-          doc = { ...c, criador: dono && dono.nome };
-        }
-      }
-      res.set('Cache-Control', 'no-cache');
-      res.type('html').send(doc ? injetarMeta(html, doc) : html);
+      const doc = await require('../services/colecaoService').cardDaColecao(req.params.id);
+      servir(res, doc ? injetarMeta(html, doc) : html);
     } catch (err) {
       next(err);
     }
