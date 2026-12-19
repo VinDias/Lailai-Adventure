@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Plus, Check, X } from 'lucide-react';
 import { api } from '../../services/api';
 import ImageWithFallback from '../ImageWithFallback';
@@ -28,16 +28,43 @@ const SeletorDeItens: React.FC<Props> = ({ colecaoId, onAdicionado, onClose }) =
   const [feitos, setFeitos] = useState<Set<string>>(new Set());
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const dialogoRef = useRef<HTMLDivElement>(null);
+  const buscaRef = useRef<HTMLInputElement>(null);
+  const voltarRef = useRef<HTMLButtonElement>(null);
+
+  // Foco: entra no campo de busca, volta ao botão que abriu o diálogo ao fechar,
+  // e segue o passo (campo de busca <-> botão voltar da lista de capítulos).
+  // Guardado na renderização (antes do commit): o autoFocus do campo de busca
+  // roda antes dos efeitos e já teria tirado o foco do botão que abriu o diálogo.
+  const quemAbriuRef = useRef<HTMLElement | null>(typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null);
+  useEffect(() => {
+    const quemAbriu = quemAbriuRef.current;
+    return () => { if (quemAbriu && typeof quemAbriu.focus === 'function' && document.contains(quemAbriu)) quemAbriu.focus(); };
+  }, []);
+  useEffect(() => {
+    if (obraAberta) voltarRef.current?.focus(); else buscaRef.current?.focus();
+  }, [obraAberta]);
 
   useEffect(() => {
     const q = consulta.trim();
     if (q.length < 2) { setObras([]); setCapitulosBusca([]); return; }
+    // `vivo` vira false assim que a consulta muda ou o diálogo fecha: a resposta
+    // da consulta ANTERIOR, que chega depois, não pode sobrescrever a atual.
+    let vivo = true;
     const espera = setTimeout(async () => {
-      const r = await api.searchContent(q);
-      setObras(r.series || []);
-      setCapitulosBusca(r.episodes || []);
+      try {
+        const r = await api.searchContent(q);
+        if (!vivo) return;
+        setErro(null);
+        setObras(r.series || []);
+        setCapitulosBusca(r.episodes || []);
+      } catch {
+        if (!vivo) return;
+        setObras([]); setCapitulosBusca([]);
+        setErro(t('colecoes.erro'));
+      }
     }, 250);
-    return () => clearTimeout(espera);
+    return () => { vivo = false; clearTimeout(espera); };
   }, [consulta]);
 
   useEffect(() => {
@@ -57,8 +84,8 @@ const SeletorDeItens: React.FC<Props> = ({ colecaoId, onAdicionado, onClose }) =
       setFeitos(prev => new Set(prev).add(chave));
       await onAdicionado();
     } catch (e: any) {
-      // 409: já estava na coleção (ou chegou ao limite); mostra o motivo do servidor.
-      if (e?.status === 409 && /já está/.test(e.message || '')) setFeitos(prev => new Set(prev).add(chave));
+      // Decide pelo CÓDIGO do servidor, nunca pelo texto da mensagem (que pode mudar).
+      if (e?.code === 'item_ja_na_colecao') setFeitos(prev => new Set(prev).add(chave));
       else setErro(e?.message || t('colecoes.erroSalvar'));
     } finally { setOcupado(null); }
   };
@@ -74,14 +101,16 @@ const SeletorDeItens: React.FC<Props> = ({ colecaoId, onAdicionado, onClose }) =
   };
 
   return (
-    <div role="dialog" aria-label={t('colecoes.adicionar')} className="fixed inset-0 z-[1700] bg-[var(--bg-color)] flex flex-col">
+    <div ref={dialogoRef} role="dialog" aria-modal="true" aria-label={t('colecoes.adicionar')} tabIndex={-1}
+      onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
+      className="fixed inset-0 z-[1700] bg-[var(--bg-color)] flex flex-col outline-none">
       <div className="p-4 flex items-center gap-3 border-b border-white/10" style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 16px)' }}>
         {obraAberta
-          ? <button onClick={() => setObraAberta(null)} aria-label={t('common.back')} className="p-2 rounded-full bg-white/5 text-white/80"><ChevronLeft size={18} /></button>
+          ? <button ref={voltarRef} onClick={() => setObraAberta(null)} aria-label={t('common.back')} className="p-2 rounded-full bg-white/5 text-white/80"><ChevronLeft size={18} /></button>
           : <span className="w-9" />}
         {obraAberta
           ? <p className="flex-1 font-black text-[var(--text-color)] truncate">{obraAberta.title}</p>
-          : <input autoFocus value={consulta} onChange={e => setConsulta(e.target.value)} placeholder={t('colecoes.buscar')} aria-label={t('colecoes.buscar')}
+          : <input ref={buscaRef} autoFocus value={consulta} onChange={e => setConsulta(e.target.value)} placeholder={t('colecoes.buscar')} aria-label={t('colecoes.buscar')}
               className="flex-1 bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-sm text-[var(--text-color)] select-text" />}
         <button onClick={onClose} aria-label={t('common.close')} className="p-2 rounded-full bg-white/5 text-white/80"><X size={18} /></button>
       </div>

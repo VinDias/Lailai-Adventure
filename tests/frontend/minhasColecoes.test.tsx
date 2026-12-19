@@ -42,6 +42,15 @@ describe('lista', () => {
   });
 });
 
+describe('erro ao carregar', () => {
+  it('mostra o erro SEM o convite de "você ainda não criou nenhuma" (a lista não veio, não está vazia)', async () => {
+    vi.mocked(api.minhasColecoes).mockRejectedValue(new Error('rede'));
+    render(<MinhasColecoes onClose={vi.fn()} onAbrir={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('Você ainda não criou nenhuma coleção.')).not.toBeInTheDocument();
+  });
+});
+
 describe('criar', () => {
   beforeEach(() => { vi.mocked(api.minhasColecoes).mockResolvedValue([]); });
 

@@ -84,7 +84,7 @@ const MinhasColecoes: React.FC<Props> = ({ onClose, onAbrir }) => {
           </section>
         )}
 
-        {lista !== null && lista.length === 0 && !criando && (
+        {lista !== null && lista.length === 0 && !criando && !erro && (
           <p className="py-12 text-center text-zinc-600 font-bold uppercase tracking-widest text-xs">{t('colecoes.vazio')}</p>
         )}
 

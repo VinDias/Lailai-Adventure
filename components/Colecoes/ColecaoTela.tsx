@@ -135,7 +135,7 @@ const ColecaoTela: React.FC<Props> = ({ colecaoId, user, onClose, onAbrirItem, o
     [ordem[indice], ordem[alvo]] = [ordem[alvo], ordem[indice]];
     setOcupado(true);
     try { await api.reordenarColecao(dados._id, ordem); }
-    catch (e: any) { avisar(e?.message || t('colecoes.erroSalvar')); }
+    catch (e: any) { avisar(e?.code === 'colecao_mudou' ? t('colecoes.mudou') : (e?.message || t('colecoes.erroSalvar'))); }
     finally { await carregar(); setOcupado(false); }
   };
 

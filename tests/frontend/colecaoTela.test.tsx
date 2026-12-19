@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 vi.mock('../../services/api', () => ({
@@ -29,7 +29,7 @@ vi.mock('../../services/api', () => ({
     // O que NÃO pode ser chamado por esta tela: mídia do capítulo.
     getEpisode: vi.fn(),
     getSeriesContent: vi.fn(),
-    getSignedUrl: vi.fn(),
+    getSignedVideoUrl: vi.fn(),
   },
 }));
 
@@ -101,7 +101,7 @@ describe('quem só olha (visitante ou outro usuário)', () => {
     expect(p.onAbrirItem).toHaveBeenCalledWith(expect.objectContaining({ _id: 'i2', seriesId: 's2', contentType: 'vcine', capitulo: expect.objectContaining({ _id: 'e9' }) }));
     expect(api.getEpisode).not.toHaveBeenCalled();
     expect(api.getSeriesContent).not.toHaveBeenCalled();
-    expect(api.getSignedUrl).not.toHaveBeenCalled();
+    expect(api.getSignedVideoUrl).not.toHaveBeenCalled();
     expect(api.getColecao).toHaveBeenCalledTimes(1);
   });
 
@@ -233,8 +233,9 @@ describe('o dono', () => {
   it('item que já estava na coleção vira "Adicionado" em vez de erro; outro erro aparece', async () => {
     vi.mocked(api.searchContent).mockResolvedValue({ series: [{ _id: 'sA', title: 'Obra A' }, { _id: 'sZ', title: 'Obra Z' }], episodes: [] } as any);
     vi.mocked(api.adicionarItemNaColecao)
-      .mockRejectedValueOnce(Object.assign(new Error('Este item já está na coleção.'), { status: 409 }))
-      .mockRejectedValueOnce(Object.assign(new Error('A coleção chegou a 200 itens.'), { status: 409 }));
+      // Pelo CÓDIGO, não pelo texto: a mensagem aqui nem contém "já está".
+      .mockRejectedValueOnce(Object.assign(new Error('Mensagem qualquer do servidor.'), { status: 409, code: 'item_ja_na_colecao' }))
+      .mockRejectedValueOnce(Object.assign(new Error('A coleção chegou a 200 itens.'), { status: 409, code: 'colecao_cheia' }));
     render(<ColecaoTela {...props()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Adicionar obra ou capítulo/ }));
     fireEvent.change(await screen.findByLabelText('Buscar obra ou capítulo'), { target: { value: 'obra' } });
@@ -243,5 +244,70 @@ describe('o dono', () => {
     expect(await screen.findByText('Adicionado')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Obra inteira' })[1]);
     expect(await screen.findByRole('alert')).toHaveTextContent('A coleção chegou a 200 itens.');
+  });
+  it('um 409 com a mensagem "já está" mas SEM o código não vira "Adicionado" (a regra é o código, não o texto)', async () => {
+    vi.mocked(api.searchContent).mockResolvedValue({ series: [{ _id: 'sA', title: 'Obra A' }], episodes: [] } as any);
+    vi.mocked(api.adicionarItemNaColecao).mockRejectedValueOnce(Object.assign(new Error('Este item já está na coleção.'), { status: 409 }));
+    render(<ColecaoTela {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Adicionar obra ou capítulo/ }));
+    fireEvent.change(await screen.findByLabelText('Buscar obra ou capítulo'), { target: { value: 'obra' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Obra inteira' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este item já está na coleção.');
+    expect(screen.queryByText('Adicionado')).not.toBeInTheDocument();
+  });
+
+  it('busca que falha mostra o erro (sem estourar) e a seguinte volta a funcionar', async () => {
+    vi.mocked(api.searchContent).mockRejectedValueOnce(new Error('rede'));
+    vi.mocked(api.searchContent).mockResolvedValueOnce({ series: [{ _id: 'sA', title: 'Obra A' }], episodes: [] } as any);
+    render(<ColecaoTela {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Adicionar obra ou capítulo/ }));
+    const campo = await screen.findByLabelText('Buscar obra ou capítulo');
+    fireEvent.change(campo, { target: { value: 'obra' } });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    fireEvent.change(campo, { target: { value: 'obra a' } });
+    expect(await screen.findByText('Obra A')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('resposta fora de ordem: a busca antiga que chega DEPOIS não sobrescreve a atual', async () => {
+    let resolverLenta: (v: any) => void = () => {};
+    vi.mocked(api.searchContent).mockImplementation((q: string) => {
+      if (q === 'lu') return new Promise(res => { resolverLenta = res; }) as any;
+      return Promise.resolve({ series: [{ _id: 'sNova', title: 'Lua Nova' }], episodes: [] }) as any;
+    });
+    render(<ColecaoTela {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Adicionar obra ou capítulo/ }));
+    const campo = await screen.findByLabelText('Buscar obra ou capítulo');
+    fireEvent.change(campo, { target: { value: 'lu' } });
+    await waitFor(() => expect(api.searchContent).toHaveBeenCalledWith('lu'));
+    fireEvent.change(campo, { target: { value: 'lua nova' } });
+    expect(await screen.findByText('Lua Nova')).toBeInTheDocument();
+    await act(async () => { resolverLenta({ series: [{ _id: 'sVelha', title: 'Luz Velha' }], episodes: [] }); });
+    expect(screen.queryByText('Luz Velha')).not.toBeInTheDocument();
+    expect(screen.getByText('Lua Nova')).toBeInTheDocument();
+  });
+
+  it('o diálogo é modal e acessível: aria-modal, foco no campo, Escape fecha e o foco volta ao botão que abriu', async () => {
+    render(<ColecaoTela {...props()} />);
+    const abrir = await screen.findByRole('button', { name: /Adicionar obra ou capítulo/ });
+    abrir.focus();
+    fireEvent.click(abrir);
+    const dialogo = await screen.findByRole('dialog');
+    expect(dialogo).toHaveAttribute('aria-modal', 'true');
+    const campo = screen.getByLabelText('Buscar obra ou capítulo');
+    await waitFor(() => expect(campo).toHaveFocus());
+    fireEvent.keyDown(dialogo, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(abrir).toHaveFocus();
+  });
+
+  it('reordenar sobre lista que mudou (código colecao_mudou): avisa que atualizou e recarrega', async () => {
+    vi.mocked(api.reordenarColecao).mockRejectedValueOnce(Object.assign(new Error('qualquer'), { status: 409, code: 'colecao_mudou' }));
+    render(<ColecaoTela {...props()} />);
+    await screen.findByText('Lua Vermelha');
+    const antes = vi.mocked(api.getColecao).mock.calls.length;
+    fireEvent.click(screen.getAllByRole('button', { name: 'Descer' })[0]);
+    expect(await screen.findByText(/mudou em outro lugar/)).toBeInTheDocument();
+    await waitFor(() => expect(vi.mocked(api.getColecao).mock.calls.length).toBe(antes + 1));
   });
 });

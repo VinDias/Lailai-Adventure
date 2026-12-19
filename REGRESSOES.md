@@ -474,6 +474,29 @@ exigindo a falha (16 de 16 pegaram).
 | link abre a coleção sem conta, também sob StrictMode, e o login volta para ela | `tests/frontend/colecoesApp.test.tsx` | não guardar o id da URL; ignorar o retorno do login; mandar o visitante ao login |
 | a tela só mostra controles ao dono; o seletor não oferece capítulo em rascunho; o link é do `www` | `colecaoTela.test.tsx`, `colecaoLink.test.ts` | idem |
 
+### Achados da revisão independente (19/12/2026), consertados na mesma branch
+
+Cada um com teste novo, provado numa cópia no scratchpad reintroduzindo o
+defeito (24 de 24 pegaram). Testes em `tests/backend/colecoesRevisao.test.js`,
+`tests/backend/colecaoMeta.test.js`, `tests/frontend/colecaoTela.test.tsx` e
+`tests/frontend/minhasColecoes.test.tsx`.
+
+| Achado | Conserto | Teste e defeito reintroduzido (falha) |
+|---|---|---|
+| reordenar contra adicionar/tirar perdia o item (`save` sobrescrevia sem erro) | gravação condicionada ao `__v`; adicionar e tirar incrementam o `__v`; 409 `colecao_mudou` | "item adicionado no meio NÃO é perdido" / "tirado no meio NÃO volta" (sem a condição, sem o `$inc` de adicionar, sem o `$inc` de tirar) |
+| coleção de dono desativado aparecia e gerava card | 404 ao público; card = index puro | "dono desativado" nos dois arquivos (tirar a checagem) |
+| busca do admin só pelo título | acha também pelo nome do criador | "busca do admin também pelo nome do criador" |
+| `/colecao/:id` lia o disco a cada pedido e não tinha limite (fora de `/api`) | index em memória por mtime e tamanho; 240/min por IP, e acima disso devolve o index puro (nunca 429, para o robô das redes) | "index.html em memória" (sem cache; cache que não revalida) e "limite próprio da rota" (sem limite; 429 no lugar do index) |
+| envio de capa sem teto | 20 por hora por usuário, POST e PUT com arquivo | "limite de envio de capa" (fora do POST, fora do PUT, contando pedido sem arquivo, chave por IP) |
+| teto de 50 coleções furava com pedidos juntos | confere de novo depois de gravar e desfaz a própria coleção e a capa | "45 coleções + 20 pedidos juntos" (sem a conferência) |
+| `apagarCapaSeNossa` apagava qualquer arquivo do nosso CDN | só dentro de `lorflux/colecoes/` | "o Bunny só apaga dentro de lorflux/colecoes/" |
+| obra antiga sem `tags` dava 500 em adicionar | completa tags e classificação ausentes só nesse caminho; o filtro parental do site não mudou | "obra antiga sem tags e sem classificação" |
+| seletor: busca sem try/catch, resposta fora de ordem, "já está" lido do texto, diálogo sem aria-modal e sem foco | código `item_ja_na_colecao`, `vivo` por consulta, `aria-modal`, foco, Escape | "colecaoTela": cada um dos 5 provado |
+| "vazio" junto do erro em Minhas coleções; tipo errado no teste (`getSignedUrl`) | `!erro`; nome certo do método | "erro ao carregar"; `tsc` limpo |
+
+Fora do conserto: nome e foto do criador na tela pública (decisão de produto do
+Fellipe) e a moderação reativa (sem denúncia).
+
 Sem teste (só em produção ou no aparelho): o card real no WhatsApp, Instagram, X
 e Facebook (cache e recorte de cada rede); a abertura no app Android com o app
 instalado; se o nginx da VPS entrega `/colecao/:id` ao Node (roteiro em

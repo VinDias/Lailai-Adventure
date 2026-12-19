@@ -229,6 +229,7 @@ const pt = {
   'colecoes.adicionar1': 'Adicionar',
   'colecoes.entrar': 'Entrar ou criar conta',
   'colecoes.pago': 'Conteúdo pago',
+  'colecoes.mudou': 'A coleção mudou em outro lugar. Atualizei a lista: tente de novo.',
   'colecoes.erroSalvar': 'Não foi possível salvar. Tente de novo.',
 
   // Busca
@@ -741,6 +742,7 @@ const en: Record<keyof typeof pt, string> = {
   'colecoes.adicionar1': 'Add',
   'colecoes.entrar': 'Sign in or create account',
   'colecoes.pago': 'Paid content',
+  'colecoes.mudou': 'The collection changed elsewhere. The list was refreshed: try again.',
   'colecoes.erroSalvar': 'Could not save. Try again.',
 
   'search.placeholder': 'Search series, episodes or genres…',
@@ -1241,6 +1243,7 @@ const es: Record<keyof typeof pt, string> = {
   'colecoes.adicionar1': 'Añadir',
   'colecoes.entrar': 'Entrar o crear cuenta',
   'colecoes.pago': 'Contenido de pago',
+  'colecoes.mudou': 'La colección cambió en otro lugar. Actualicé la lista: inténtalo de nuevo.',
   'colecoes.erroSalvar': 'No se pudo guardar. Inténtalo de nuevo.',
 
   'search.placeholder': 'Buscar series, episodios o géneros…',
@@ -1741,6 +1744,7 @@ const zh: Record<keyof typeof pt, string> = {
   'colecoes.adicionar1': '添加',
   'colecoes.entrar': '登录或注册',
   'colecoes.pago': '付费内容',
+  'colecoes.mudou': '该合集在别处已被修改，列表已刷新，请重试。',
   'colecoes.erroSalvar': '无法保存，请重试。',
 
   'search.placeholder': '搜索剧集、章节或类型…',

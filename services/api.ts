@@ -907,6 +907,7 @@ class ApiService {
       const errBody = await response.json().catch(() => ({}));
       const erro: any = new Error(errBody.error || `Erro ${response.status}`);
       erro.status = response.status;
+      if (errBody.code) erro.code = errBody.code;
       throw erro;
     }
     return response.json();
