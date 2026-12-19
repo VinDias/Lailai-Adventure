@@ -16,6 +16,7 @@ import AdsReport from './AdsReport';
 import AprovacoesPanel from './AprovacoesPanel';
 import CanaisPanel from './CanaisPanel';
 import CuradoriaPanel from './CuradoriaPanel';
+import ColecoesPanel from './ColecoesPanel';
 import EnvioPastaEpisodio from '../EnvioEpisodio/EnvioPastaEpisodio';
 import GradePaineis from '../EnvioEpisodio/GradePaineis';
 import MidiaPorIdioma from '../MidiaPorIdioma';
@@ -1069,6 +1070,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
             badgeTitle={curadoriaCount ? `${curadoriaCount} caso(s) aberto(s) · ${curadoriaGraves} grave(s)` : undefined}
           />
           <SidebarLink active={currentSubView === ViewMode.ADMIN_CANAIS} onClick={() => setSubView(ViewMode.ADMIN_CANAIS)} icon={<Users size={18} />} label="Canais" />
+          <SidebarLink active={currentSubView === ViewMode.ADMIN_COLECOES} onClick={() => setSubView(ViewMode.ADMIN_COLECOES)} icon={<Layers size={18} />} label="Coleções" />
           <SidebarLink active={currentSubView === ViewMode.ADMIN_SETTINGS} onClick={() => setSubView(ViewMode.ADMIN_SETTINGS)} icon={<Settings size={18} />} label="Configurações" />
           <SidebarLink active={currentSubView === ViewMode.ADMIN_USERS} onClick={() => setSubView(ViewMode.ADMIN_USERS)} icon={<Users size={18} />} label="Usuários" />
           <SidebarLink active={currentSubView === ViewMode.ADMIN_PAYMENTS} onClick={() => setSubView(ViewMode.ADMIN_PAYMENTS)} icon={<DollarSign size={18} />} label="Assinantes" />
@@ -1644,6 +1646,9 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
           <AprovacoesPanel onCountChange={setAprovacoesCount} onNaoClassificadasChange={setNaoClassificadasCount} />
         )}
         {currentSubView === ViewMode.ADMIN_CANAIS && <CanaisPanel />}
+
+        {/* COLEÇÕES (projeto 806283): moderação de capa e coleção */}
+        {currentSubView === ViewMode.ADMIN_COLECOES && <ColecoesPanel />}
 
         {/* FILA DE REVISÃO DA CURADORIA (Fase 5 Bloco 3, Task 7) — onChange
             refaz os badges pela mesma request da Fila de Aprovação. */}

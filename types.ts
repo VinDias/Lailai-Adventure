@@ -64,6 +64,10 @@ export enum ViewMode {
   READER = 'READER',
   PROFILE = 'PROFILE',
   FAVORITES = 'FAVORITES',
+  // Projeto 806283: coleções de obras e capítulos. COLECAO é a tela pública (link
+  // /colecao/<id>); MINHAS_COLECOES, a lista de quem está logado (a partir da Conta).
+  COLECAO = 'COLECAO',
+  MINHAS_COLECOES = 'MINHAS_COLECOES',
   // Portal do Ilustrador (Fase 5 Bloco 1) — só alcançável a partir do cartão
   // "Meu Estúdio" na Conta, e só para quem é dono de canal.
   PORTAL_ESTUDIO = 'PORTAL_ESTUDIO',
@@ -79,7 +83,9 @@ export enum ViewMode {
   ADMIN_APROVACOES = 'ADMIN_APROVACOES',
   ADMIN_CANAIS = 'ADMIN_CANAIS',
   // Fase 5 Bloco 3, Task 7: Fila de Revisão da curadoria (CuradoriaPanel).
-  ADMIN_CURADORIA = 'ADMIN_CURADORIA'
+  ADMIN_CURADORIA = 'ADMIN_CURADORIA',
+  // Projeto 806283: moderação das coleções (tirar capa imprópria ou a coleção).
+  ADMIN_COLECOES = 'ADMIN_COLECOES'
 }
 
 export interface AdminStats {

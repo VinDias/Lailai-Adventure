@@ -23,7 +23,7 @@ import PushAccountToggle from './components/PushAccountToggle';
 import SuperReaderThanks from './components/SuperReaderThanks';
 import BilheteThanks from './components/BilheteThanks';
 import SuperReaderBadge from './components/SuperReaderBadge';
-import { Play, BookOpen, Film, User as UserIcon, ShieldAlert, Sparkles, Search, Heart, Star, Pencil } from 'lucide-react';
+import { Play, BookOpen, Film, User as UserIcon, ShieldAlert, Sparkles, Search, Heart, Star, Pencil, Layers } from 'lucide-react';
 import { getLocalizedCurrency, formatarPreco } from './utils/localizedPrice';
 import { temComprasDaPlay } from './utils/appAndroid';
 import { comprarAssinatura, comprasExistentes, precoDaAssinatura } from './services/playBilling';
@@ -43,6 +43,9 @@ import PortalEstudio from './components/PortalEstudio';
 import { LorwriterProvider, useLorwriter } from './components/LorwriterNoEstudio';
 import ParentalSettings from './components/ParentalSettings';
 import { videoDoEpisodio } from './utils/videoDoEpisodio';
+import ColecaoTela, { ItemAbrivel } from './components/Colecoes/ColecaoTela';
+import MinhasColecoes from './components/Colecoes/MinhasColecoes';
+import { colecaoIdDaUrl } from './utils/colecaoLink';
 
 /**
  * Views que o AdminDashboard atende. Lista ÚNICA e exportada porque a
@@ -64,6 +67,7 @@ export const ADMIN_VIEWS: ReadonlySet<ViewMode> = new Set([
   ViewMode.ADMIN_APROVACOES,
   ViewMode.ADMIN_CANAIS,
   ViewMode.ADMIN_CURADORIA,
+  ViewMode.ADMIN_COLECOES,
 ]);
 
 const App: React.FC = () => {
@@ -88,6 +92,15 @@ const App: React.FC = () => {
   // Projeto 805968: capítulo pedido pelo anúncio (junto com pendingSeriesFocus).
   const [pendingEpisodeFocus, setPendingEpisodeFocus] = useState<string | null>(null);
   const [booting, setBooting] = useState(true);
+  // Projeto 806283: coleção aberta (link /colecao/<id> ou a lista da Conta) e para
+  // onde o voltar leva. Quem abre o link sem conta vê a coleção como visitante.
+  const [colecaoAbertaId, setColecaoAbertaId] = useState<string | null>(null);
+  const [colecaoVoltarPara, setColecaoVoltarPara] = useState<'lista' | 'catalogo'>('catalogo');
+  // O id que veio na URL do boot (como o deepLinkRef: sobrevive ao remount do StrictMode,
+  // em que a 2ª passada já encontra a URL limpa).
+  const colecaoDaUrlRef = React.useRef<string | null>(null);
+  // Visitante que tocou em "Entrar" dentro da coleção: depois do login volta para ela.
+  const colecaoAposLoginRef = React.useRef<string | null>(null);
   const [legalOpen, setLegalOpen] = useState(false);
   const [legalTab, setLegalTab] = useState<'privacy' | 'terms'>('privacy');
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -172,6 +185,15 @@ const App: React.FC = () => {
     const deepLink = parseDeepLink(querySearch);
     if (deepLink) deepLinkRef.current = deepLink;
 
+    // Link da coleção (/colecao/<id>): guarda o id e limpa a URL, como o deep link.
+    const colecaoDaUrl = colecaoIdDaUrl(window.location.pathname);
+    if (colecaoDaUrl) {
+      colecaoDaUrlRef.current = colecaoDaUrl;
+      window.history.replaceState({}, '', `/${window.location.hash}`);
+    }
+    const colecaoPendente = colecaoDaUrlRef.current;
+    if (colecaoPendente) setColecaoAbertaId(colecaoPendente);
+
     const superReaderReturn = parseSuperReaderReturn(querySearch);
     if (superReaderReturn === 'success') setSuperReaderThanks(true);
     const bilheteReturn = parseBilheteReturn(querySearch);
@@ -218,7 +240,8 @@ const App: React.FC = () => {
         if (restored) {
           sessaoDeContaRestaurada = true;
           setUser(restored);
-          if (!tinhaDeepLinkPendente) setView(ViewMode.HQCINE);
+          if (colecaoPendente) setView(ViewMode.COLECAO);
+          else if (!tinhaDeepLinkPendente) setView(ViewMode.HQCINE);
           if (!hasSeenOnboarding()) setShowOnboarding(true);
         }
       } catch { /* segue para tela de login */ }
@@ -234,7 +257,9 @@ const App: React.FC = () => {
         // push (decisão da spec: push exige conta, então não há deep link
         // legítimo pra ele), então não existe aba de deep link pra proteger
         // aqui.
-        if (!sessaoDeContaRestaurada && isGuestMode()) setView(ViewMode.HQCINE);
+        // A coleção é pública: quem abre o link sem conta vê a coleção, em vez da tela de login.
+        if (!sessaoDeContaRestaurada && colecaoPendente) setView(ViewMode.COLECAO);
+        else if (!sessaoDeContaRestaurada && isGuestMode()) setView(ViewMode.HQCINE);
         setBooting(false);
       }
     })();
@@ -327,6 +352,8 @@ const App: React.FC = () => {
     // `setView(HQCINE)` default rodava por cima, e a tela de confirmação só
     // aparecia se o usuário abrisse a Conta manualmente depois.
     const tinhaDeepLinkPendente = deepLinkRef.current !== null || pinRecoveryTokenRef.current !== null;
+    const voltarParaColecao = colecaoAposLoginRef.current;
+    colecaoAposLoginRef.current = null;
     setUser(u);
     // A conta substitui o modo visitante (decisão da spec): limpa a flag
     // `lorflux_guest` para não sobrar marcado como visitante quem acabou de
@@ -352,7 +379,8 @@ const App: React.FC = () => {
     // Deep link pendente vence: o useEffect([user]) já trocou de aba pelo tipo
     // certo (e chamou setPendingSeriesFocus) enquanto aguardávamos a migração —
     // não sobrescreve com a aba default.
-    if (!tinhaDeepLinkPendente) setView(ViewMode.HQCINE);
+    if (voltarParaColecao) { setColecaoAbertaId(voltarParaColecao); setView(ViewMode.COLECAO); }
+    else if (!tinhaDeepLinkPendente) setView(ViewMode.HQCINE);
     if (!hasSeenOnboarding()) setShowOnboarding(true);
   };
 
@@ -458,6 +486,12 @@ const App: React.FC = () => {
   // lugares, para não haver dois jeitos diferentes de "fechar" a mesma tela.
   const handleCloseReader = () => setView(ViewMode.HIQUA);
   const handleClosePlayer = () => setView(activeVideo?.type === 'hqcine' ? ViewMode.HQCINE : ViewMode.VCINE);
+  // Projeto 806283: voltar da coleção. Da lista da Conta, volta para a lista; do link
+  // compartilhado, vai ao catálogo (quem tem conta ou é visitante) ou à tela de entrada.
+  const handleCloseColecao = () => {
+    if (colecaoVoltarPara === 'lista') setView(ViewMode.MINHAS_COLECOES);
+    else setView(user || isGuestMode() ? ViewMode.HQCINE : ViewMode.AUTH);
+  };
 
   // Botão voltar do Android (utils/pilhaVoltar.ts): cada overlay/aba vira uma
   // camada da pilha de voltar — voltar fecha a camada mais recente antes de
@@ -518,6 +552,8 @@ const App: React.FC = () => {
   }, [user]);
 
   useCamadaVoltar(view === ViewMode.FAVORITES, () => setView(ViewMode.PROFILE));
+  useCamadaVoltar(view === ViewMode.MINHAS_COLECOES, () => setView(ViewMode.PROFILE));
+  useCamadaVoltar(view === ViewMode.COLECAO, handleCloseColecao);
   // Meu Estúdio (Fase 5 Bloco 1): mesmo padrão de Favoritos — só alcançado a
   // partir do cartão na Conta, volta pra lá (não para a aba inicial). Camadas
   // dos modais internos (criar/editar obra, criar capítulo, painéis) são
@@ -548,13 +584,30 @@ const App: React.FC = () => {
     </div>
   );
 
-  const handleSearchSelect = (seriesId: string, contentType?: string) => {
+  const handleSearchSelect = (seriesId: string, contentType?: string, episodeId?: string) => {
     if (contentType === 'hiqua') setView(ViewMode.HIQUA);
     else if (contentType === 'vcine') setView(ViewMode.VCINE);
     else if (contentType === 'hqcine') setView(ViewMode.HQCINE);
-    setPendingEpisodeFocus(null);
+    setPendingEpisodeFocus(episodeId ?? null);
     setPendingSeriesFocus(seriesId);
     setSearchOpen(false);
+  };
+
+  // Projeto 806283: tocar num item da coleção abre a obra (ou o capítulo) pelo fluxo de
+  // sempre: capítulo Premium, obra fechada, classificação e controle dos pais valem aqui
+  // do mesmo jeito. Quem veio do link sem conta entra como visitante para poder ler o grátis.
+  const abrirColecao = (id: string, voltarPara: 'lista' | 'catalogo') => {
+    setColecaoAbertaId(id);
+    setColecaoVoltarPara(voltarPara);
+    setView(ViewMode.COLECAO);
+  };
+  const abrirItemDaColecao = (item: ItemAbrivel) => {
+    if (!user && !isGuestMode()) enterGuestMode();
+    handleSearchSelect(item.seriesId, item.contentType, item.tipo === 'capitulo' ? item.capitulo?._id : undefined);
+  };
+  const entrarPelaColecao = () => {
+    colecaoAposLoginRef.current = colecaoAbertaId;
+    setView(ViewMode.AUTH);
   };
 
   return (
@@ -690,6 +743,7 @@ const App: React.FC = () => {
                     <button onClick={irParaAssinatura} className="w-full py-5 bg-amber-500 text-black font-black rounded-3xl hover:scale-[1.02] transition-all">{t('account.subscribePremium')}{precoPremium ? ` (${precoPremium})` : ''}</button>
                   )}
                   <button onClick={() => setView(ViewMode.FAVORITES)} className="w-full py-5 bg-white/5 text-[var(--text-color)] font-black rounded-3xl border border-white/10 hover:bg-white/10 transition-all flex items-center justify-center gap-3"><Heart size={18} /> {t('account.myFavorites')}</button>
+                  <button onClick={() => setView(ViewMode.MINHAS_COLECOES)} className="w-full py-5 bg-white/5 text-[var(--text-color)] font-black rounded-3xl border border-white/10 hover:bg-white/10 transition-all flex items-center justify-center gap-3"><Layers size={18} /> {t('colecoes.minhas')}</button>
                   <SuperReaderBadge />
                   <PushAccountToggle />
                   {/* Meu Estúdio (Fase 5 Bloco 1): só se renderiza de verdade se
@@ -751,6 +805,22 @@ const App: React.FC = () => {
           <MyFavorites user={user} onOpenSeries={handleSearchSelect} />
         )}
 
+        {view === ViewMode.MINHAS_COLECOES && user && (
+          <MinhasColecoes onClose={() => setView(ViewMode.PROFILE)} onAbrir={(id) => abrirColecao(id, 'lista')} />
+        )}
+
+        {view === ViewMode.COLECAO && colecaoAbertaId && (
+          <ColecaoTela
+            key={colecaoAbertaId}
+            colecaoId={colecaoAbertaId}
+            user={user}
+            onClose={handleCloseColecao}
+            onAbrirItem={abrirItemDaColecao}
+            onEntrar={entrarPelaColecao}
+            onApagada={() => setView(user ? ViewMode.MINHAS_COLECOES : ViewMode.HQCINE)}
+          />
+        )}
+
         {view === ViewMode.PORTAL_ESTUDIO && (
           <PortalEstudio onClose={() => setView(ViewMode.PROFILE)} />
         )}
@@ -798,7 +868,7 @@ const App: React.FC = () => {
         <NavBtn active={view === ViewMode.HQCINE} onClick={() => setView(ViewMode.HQCINE)} icon={<Play />} label="ANICOM" />
         <NavBtn active={view === ViewMode.VCINE} onClick={() => setView(ViewMode.VCINE)} icon={<Film />} label="V-SHOW" />
         <NavBtn active={view === ViewMode.HIQUA} onClick={() => setView(ViewMode.HIQUA)} icon={<BookOpen />} label="Hi-Qua" />
-        <NavBtn active={view === ViewMode.PROFILE || view === ViewMode.FAVORITES} onClick={() => setView(ViewMode.PROFILE)} icon={<UserIcon />} label={t('nav.account')} />
+        <NavBtn active={view === ViewMode.PROFILE || view === ViewMode.FAVORITES || view === ViewMode.MINHAS_COLECOES} onClick={() => setView(ViewMode.PROFILE)} icon={<UserIcon />} label={t('nav.account')} />
         <ThemeToggle />
         {(user as any)?.role === 'superadmin' && (
           <NavBtn active={view === ViewMode.ADMIN_DASHBOARD} onClick={() => setView(ViewMode.ADMIN_DASHBOARD)} icon={<ShieldAlert />} label="Admin" />

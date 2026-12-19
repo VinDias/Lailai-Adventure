@@ -7,6 +7,40 @@ import { estaNoAppAndroid } from '../utils/appAndroid';
 
 /** Edição de um episódio publicado, sem os painéis (services/revisaoEpisodioService.js `resumo`). */
 /** Resposta de DELETE /api/portal/episodios/:id e /series/:id. */
+/** Projeto 806283: coleção de obras e capítulos (routes/colecoes.js). */
+export interface ColecaoResumo {
+  _id: string;
+  title: string;
+  description: string;
+  cover_image: string;
+  total: number;
+}
+
+export type ItemDaColecao =
+  | {
+      _id: string;
+      tipo: 'obra' | 'capitulo';
+      seriesId: string;
+      contentType: string;
+      obra: { title: string; cover_image: string };
+      capitulo: { _id: string; title: string; numero: number; capa: string } | null;
+      /** Obra ou capítulo pago: abrir segue a regra de sempre (assinatura ou Bilhete). */
+      pago: boolean;
+      indisponivel?: undefined;
+    }
+  // Só o dono recebe: a obra ou o capítulo saiu do ar (apagado, despublicado ou escondido para ele).
+  | { _id: string; tipo: 'obra' | 'capitulo'; indisponivel: true };
+
+export interface ColecaoCompleta {
+  _id: string;
+  title: string;
+  description: string;
+  cover_image: string;
+  criador: { nome: string; avatar: string };
+  ehDono: boolean;
+  itens: ItemDaColecao[];
+}
+
 export interface ExclusaoDoAutor {
   excluido: boolean;
   estado: string;
@@ -850,6 +884,73 @@ class ApiService {
   async capitulosDaObraDoAnuncio(obraId: string, q: string, pagina = 1) {
     const qs = new URLSearchParams({ q, pagina: String(pagina) });
     return this.request<{ itens: { _id: string; title: string; episode_number: number; publicado: boolean }[]; pagina: number; total: number; temMais: boolean }>(`/admin/ads/obras/${encodeURIComponent(obraId)}/capitulos?${qs}`);
+  }
+
+  // ─── Projeto 806283: coleções de obras e capítulos ────────────────────────
+  // routes/colecoes.js (dono e público) e routes/colecoesAdmin.js (moderação).
+  // Capa vai em multipart (campo `capa`): o Content-Type com boundary é do browser.
+  async getColecao(id: string) {
+    return this.request<ColecaoCompleta>(`/colecoes/${encodeURIComponent(id)}`);
+  }
+
+  async minhasColecoes() {
+    return this.request<ColecaoResumo[]>('/colecoes/minhas');
+  }
+
+  private async enviarColecao(path: string, method: 'POST' | 'PUT', dados: { title?: string; description?: string; capa?: File | null }): Promise<ColecaoResumo> {
+    const form = new FormData();
+    if (dados.title !== undefined) form.append('title', dados.title);
+    if (dados.description !== undefined) form.append('description', dados.description);
+    if (dados.capa) form.append('capa', dados.capa);
+    const response = await this.fetchAutenticado(`${API_URL}${path}`, { method, body: form });
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      const erro: any = new Error(errBody.error || `Erro ${response.status}`);
+      erro.status = response.status;
+      throw erro;
+    }
+    return response.json();
+  }
+
+  async criarColecao(dados: { title: string; description?: string; capa?: File | null }) {
+    return this.enviarColecao('/colecoes', 'POST', dados);
+  }
+
+  async atualizarColecao(id: string, dados: { title?: string; description?: string; capa?: File | null }) {
+    return this.enviarColecao(`/colecoes/${encodeURIComponent(id)}`, 'PUT', dados);
+  }
+
+  async tirarCapaDaColecao(id: string) {
+    return this.request<ColecaoResumo>(`/colecoes/${encodeURIComponent(id)}/capa`, { method: 'DELETE' });
+  }
+
+  async excluirColecao(id: string) {
+    return this.request<{ success: boolean }>(`/colecoes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  async adicionarItemNaColecao(id: string, item: { tipo: 'obra' | 'capitulo'; seriesId: string; episodeId?: string }) {
+    return this.request<ColecaoResumo>(`/colecoes/${encodeURIComponent(id)}/itens`, { method: 'POST', body: JSON.stringify(item) });
+  }
+
+  async reordenarColecao(id: string, ordem: string[]) {
+    return this.request<ColecaoResumo>(`/colecoes/${encodeURIComponent(id)}/itens/ordem`, { method: 'PUT', body: JSON.stringify({ ordem }) });
+  }
+
+  async tirarItemDaColecao(id: string, itemId: string) {
+    return this.request<ColecaoResumo>(`/colecoes/${encodeURIComponent(id)}/itens/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
+  }
+
+  async adminColecoes(q: string, pagina = 1) {
+    const qs = new URLSearchParams({ q, pagina: String(pagina) });
+    return this.request<{ itens: (ColecaoResumo & { criador: string; createdAt: string })[]; pagina: number; temMais: boolean }>(`/admin/colecoes?${qs}`);
+  }
+
+  async adminTirarCapaDaColecao(id: string) {
+    return this.request<ColecaoResumo>(`/admin/colecoes/${encodeURIComponent(id)}/capa`, { method: 'DELETE' });
+  }
+
+  async adminExcluirColecao(id: string) {
+    return this.request<{ success: boolean }>(`/admin/colecoes/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
   // ─── Fase 8, item 2: vídeo do anúncio enviado no cadastro ─────────────────
