@@ -34,6 +34,7 @@ const ReadingProgress = require('../models/ReadingProgress');
 const PushSubscription = require('../models/PushSubscription');
 const SuperReaderContribution = require('../models/SuperReaderContribution');
 const BilheteCinema = require('../models/BilheteCinema');
+const Colecao = require('../models/Colecao');
 const MensagemPortal = require('../models/MensagemPortal');
 const { avaliarTentativaPin, paraUpdateParental } = require('../services/parentalPinService');
 const { primeiroAdmin: buscarPrimeiroAdmin } = require('../utils/primeiroAdmin');
@@ -96,7 +97,7 @@ router.get('/me/export', verifyToken, async (req, res) => {
     const parentalPin = await User.findById(req.user.id).select('parental.pinHash').lean();
     const temPin = !!(parentalPin && parentalPin.parental && parentalPin.parental.pinHash);
 
-    const [votes, seriesVotes, favorites, channels, readingProgress, pushSubscriptions, superReaderContributions, portalMessages, sinalizacoes, bilhetes] = await Promise.all([
+    const [votes, seriesVotes, favorites, channels, readingProgress, pushSubscriptions, superReaderContributions, portalMessages, sinalizacoes, bilhetes, colecoes] = await Promise.all([
       Vote.find({ userId: req.user.id }).lean(),
       SeriesVote.find({ userId: req.user.id }).lean(),
       Favorite.find({ userId: req.user.id }).lean(),
@@ -123,6 +124,8 @@ router.get('/me/export', verifyToken, async (req, res) => {
       Sinalizacao.find({ userId: req.user.id }).select('seriesId motivo descricao createdAt').lean(),
       // Fase 7, frente C: bilhetes de cinema comprados (LGPD: dado do titular).
       BilheteCinema.find({ userId: req.user.id }).select('seriesId amountCents currency status createdAt').populate('seriesId', 'title').lean(),
+      // Projeto 806283: coleções que o titular criou.
+      Colecao.find({ ownerId: req.user.id }).select('title description cover_image items createdAt').lean(),
     ]);
 
     const titulosSinalizadas = sinalizacoes.length
@@ -178,6 +181,15 @@ router.get('/me/export', verifyToken, async (req, res) => {
       pushSubscriptions: pushSubscriptions.map(s => ({
         endpoint: s.endpoint,
         createdAt: s.createdAt,
+      })),
+      // Projeto 806283: coleções que o titular criou.
+      colecoes: colecoes.map(c => ({
+        id: c._id,
+        title: c.title,
+        description: c.description,
+        cover_image: c.cover_image,
+        items: c.items.map(i => ({ tipo: i.tipo, seriesId: i.seriesId, episodeId: i.episodeId ?? null })),
+        createdAt: c.createdAt,
       })),
       // Sem stripeSessionId nem os campos de share (autor/plataforma): são
       // detalhe contábil do repasse ao autor, não dado informativo sobre o
@@ -452,6 +464,9 @@ router.delete('/me', verifyToken, async (req, res) => {
       // a conta e criar outra pode reaproveitar a assinatura que já paga. É a
       // mesma pessoa e uma conta de cada vez, então não abre fraude.
       require('../models/PlayPurchase').deleteMany({ userId }),
+      // Projeto 806283: as coleções que o titular criou (e a capa no Bunny)
+      // saem com a conta; o link compartilhado deixa de abrir.
+      require('../services/colecaoService').apagarDoUsuario(userId),
     ]);
 
     await User.findByIdAndDelete(userId);

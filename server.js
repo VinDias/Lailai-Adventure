@@ -289,6 +289,7 @@ app.use("/donation", require("./routes/donation"));
 app.use("/api/admin/management", require("./routes/admin"));
 app.use("/api/admin/users", require("./routes/adminManagement"));
 app.use("/api/admin/ads", require("./routes/ads"));
+app.use("/api/admin/colecoes", require("./routes/colecoesAdmin")); // Projeto 806283: moderação das coleções
 app.use("/api/admin/royalties", require("./routes/royalties"));
 // Portal do Ilustrador, lado do editor (Fase 5 Bloco 1, Task 6). Montado em
 // /api/admin puro (não /api/admin/mensagens): a spec pina os caminhos como
@@ -316,6 +317,7 @@ app.use("/api/parental", require("./routes/parental"));
 app.use("/api", require("./routes/push"));
 app.use("/api/superreader", require("./routes/superReader"));
 app.use("/api/bilhete", require("./routes/bilhete")); // Fase 7 frente C: Bilhete de Cinema
+app.use("/api/colecoes", require("./routes/colecoes")); // Projeto 806283: coleções de obras e capítulos
 
 // ADMIN METRICS — likes/dislikes por episódio
 app.get('/api/admin/episodes/:id/metrics', verifyToken, requireAdmin, async (req, res) => {
@@ -738,6 +740,11 @@ app.get(/^\/lorwriter(\/.*)?$/, (req, res) => {
   res.set("Cache-Control", "no-cache");
   res.sendFile(index, { cacheControl: false });
 });
+// Projeto 806283: o link da coleção (/colecao/:id) sai com as tags Open Graph da
+// própria coleção, para o card do WhatsApp, Instagram, X e Facebook mostrar a
+// capa e o título. Só esta rota; o resto do SPA continua igual. Antes do
+// express.static e com a mesma ordem dele: frontend-dist antes de dist.
+require("./utils/metaColecao").registrar(app, __dirname);
 app.use(express.static(path.join(__dirname, "frontend-dist")));
 app.use(express.static(path.join(__dirname, 'dist')));
 
