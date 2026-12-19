@@ -147,7 +147,9 @@ router.post('/', verifyToken, requireAdmin, async (req, res) => {
       ...interno,
     });
     logger.info(`[Admin] Anúncio criado: ${title}${comVideo ? ` (vídeo ${ad.video_id})` : ''}`);
-    res.status(201).json(ad);
+    // Com os nomes da obra e do capítulo, como a lista (a tela troca o item por esta resposta).
+    const [comRotulo] = await destino.anexarRotulos([ad.toObject()]);
+    res.status(201).json(comRotulo);
   } catch (err) {
     responderErro(res, err, 'POST /', 'Erro ao criar anúncio.');
   }
@@ -203,7 +205,10 @@ router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
     if (atual.video_id && atual.video_id !== ad.video_id && !(await Ad.exists({ video_id: atual.video_id }))) {
       await anuncioVideo.apagar(atual.video_id).catch(e => logger.error(`[Ads] Vídeo antigo ${atual.video_id} não foi apagado`, e));
     }
-    res.json(ad);
+    // Com os nomes da obra e do capítulo, como a lista: ligar e desligar troca o
+    // item da lista por esta resposta, e sem eles a edição perdia o capítulo.
+    const [comRotulo] = await destino.anexarRotulos([ad.toObject()]);
+    res.json(comRotulo);
   } catch (err) {
     responderErro(res, err, 'PUT /:id', 'Erro ao atualizar anúncio.');
   }

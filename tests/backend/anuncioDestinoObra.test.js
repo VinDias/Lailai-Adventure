@@ -101,6 +101,41 @@ describe('cadastro e edição do destino', () => {
   });
 });
 
+describe('revisão de 19/12: resposta com rótulo e destino apagado depois', () => {
+  it('POST e PUT devolvem o rótulo do destino (ligar e desligar não pode apagá-lo da tela)', async () => {
+    const s = await obra({ title: 'Lua Vermelha' });
+    const c = await capitulo(s, 4);
+    const criado = await criar({ obra_id: String(s._id), capitulo_id: String(c._id) });
+    expect(criado.body.destino_rotulo).toMatchObject({ obra: 'Lua Vermelha', capitulo: { episode_number: 4 } });
+    const desligado = await editar(criado.body._id, { isActive: false });
+    expect(desligado.status).toBe(200);
+    expect(desligado.body.destino_rotulo).toMatchObject({ obra: 'Lua Vermelha', capitulo: { episode_number: 4 } });
+    expect(String(desligado.body.capitulo_id)).toBe(String(c._id));
+  });
+
+  it('obra e capítulo APAGADOS depois: editar os outros campos com o mesmo destino passa e não perde nada', async () => {
+    const s = await obra();
+    const c = await capitulo(s, 2);
+    const ad = (await criar({ obra_id: String(s._id), capitulo_id: String(c._id) })).body;
+    await Episode.deleteOne({ _id: c._id });
+    const r1 = await editar(ad._id, { title: 'Novo', obra_id: String(s._id), capitulo_id: String(c._id), link_url: '' });
+    expect(r1.status).toBe(200);
+    expect(String(r1.body.capitulo_id)).toBe(String(c._id));
+    expect(r1.body.destino_rotulo).toMatchObject({ obra: 'Obra', capitulo: null });
+    await Series.deleteOne({ _id: s._id });
+    const r2 = await editar(ad._id, { title: 'De novo', obra_id: String(s._id), capitulo_id: String(c._id), link_url: '' });
+    expect(r2.status).toBe(200);
+    expect(r2.body.destino_rotulo).toMatchObject({ obra: null, obraPublicada: false });
+    // Escolher AGORA uma obra que não existe continua 400.
+    expect((await editar(ad._id, { obra_id: '64b000000000000000000000' })).status).toBe(400);
+    // E um capítulo apagado só passa se for o já salvo.
+    const s2 = await obra({ title: 'Outra' });
+    const c2 = await capitulo(s2, 1);
+    await Episode.deleteOne({ _id: c2._id });
+    expect((await editar(ad._id, { obra_id: String(s2._id), capitulo_id: String(c2._id) })).status).toBe(400);
+  });
+});
+
 describe('lista pública: destino resolvido na hora', () => {
   it('capítulo publicado abre o capítulo; sem os IDs crus', async () => {
     const s = await obra({ content_type: 'vcine' });

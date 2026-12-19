@@ -156,13 +156,66 @@ describe('cadastro: o "+" da URL de destino', () => {
     render(<AdminDashboard onLogout={() => {}} currentSubView={ViewMode.ADMIN_ADS} setSubView={() => {}} />);
     expect(await screen.findByTestId('anuncio-abre-ad-1')).toHaveTextContent('Lua Vermelha');
     fireEvent.click(screen.getByTitle('Editar'));
-    expect(screen.getByTestId('anuncio-destino-escolhido')).toHaveTextContent('Lua Vermelha · obra inteira');
+    // O capítulo apagado continua guardado (o site já abre a obra); o aviso diz isso.
+    expect(screen.getByTestId('anuncio-destino-escolhido')).toHaveTextContent('Lua Vermelha · Capítulo apagado');
     expect(screen.getByText(/capítulo escolhido foi apagado/)).toBeInTheDocument();
     fireEvent.click(within(screen.getByTestId('anuncio-destino-escolhido')).getByRole('button', { name: 'Tirar' }));
     fireEvent.change(screen.getByLabelText('URL de Destino (link)'), { target: { value: 'https://fora.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' }));
     await waitFor(() => expect(api.updateAd).toHaveBeenCalled());
     expect(vi.mocked(api.updateAd).mock.calls[0][1]).toMatchObject({ obra_id: null, capitulo_id: null, link_url: 'https://fora.test' });
+  });
+});
+
+describe('revisão de 19/12: a edição não perde o capítulo', () => {
+  const SALVO = {
+    _id: 'ad-7', title: 'Promo', image_url: 'https://x.test/b.jpg', formato: 'banner', isActive: true, tipo: 'promocao',
+    obra_id: 'obra-1', capitulo_id: 'cap-4', link_url: '',
+    destino_rotulo: { obra: 'Lua Vermelha', obraPublicada: true, capitulo: { title: 'Título 4', episode_number: 4, publicado: true } },
+  };
+  const montar = async (ads: any[]) => {
+    vi.mocked(api.getAds).mockResolvedValue(ads);
+    render(<AdminDashboard onLogout={() => {}} currentSubView={ViewMode.ADMIN_ADS} setSubView={() => {}} />);
+    await screen.findByTestId(`anuncio-abre-${ads[0]._id}`);
+  };
+
+  it('desligar e ligar (resposta sem rótulo) e depois editar: sem aviso falso, o capítulo vai junto ao salvar', async () => {
+    // A resposta do PUT sem o rótulo (como era antes): a tela não pode perder o destino.
+    vi.mocked(api.updateAd).mockImplementation(async (_id: any, d: any) => {
+      const { destino_rotulo: _r, ...cru } = SALVO;
+      return { ...cru, ...d };
+    });
+    await montar([SALVO]);
+    fireEvent.click(screen.getByTitle('Desativar'));
+    await waitFor(() => expect(screen.getByTitle('Ativar')).toBeInTheDocument());
+    expect(screen.getByTestId('anuncio-abre-ad-7')).toHaveTextContent('Lua Vermelha · Cap. 4');
+    fireEvent.click(screen.getByTitle('Editar'));
+    expect(screen.getByTestId('anuncio-destino-escolhido')).toHaveTextContent('Lua Vermelha · Capítulo 4: Título 4');
+    expect(screen.queryByText(/foi apagado/)).not.toBeInTheDocument();
+    vi.mocked(api.updateAd).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' }));
+    await waitFor(() => expect(api.updateAd).toHaveBeenCalled());
+    expect(vi.mocked(api.updateAd).mock.calls[0][1]).toMatchObject({ obra_id: 'obra-1', capitulo_id: 'cap-4' });
+  });
+
+  it('anúncio sem rótulo nenhum ainda guarda o capítulo salvo', async () => {
+    const { destino_rotulo: _r, ...semRotulo } = SALVO;
+    vi.mocked(api.getAds).mockResolvedValue([semRotulo]);
+    render(<AdminDashboard onLogout={() => {}} currentSubView={ViewMode.ADMIN_ADS} setSubView={() => {}} />);
+    fireEvent.click(await screen.findByTitle('Editar'));
+    expect(screen.queryByText(/foi apagado/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'SALVAR ALTERAÇÕES' }));
+    await waitFor(() => expect(api.updateAd).toHaveBeenCalled());
+    expect(vi.mocked(api.updateAd).mock.calls[0][1]).toMatchObject({ obra_id: 'obra-1', capitulo_id: 'cap-4' });
+  });
+
+  it('obra apagada: a edição avisa e pede outra obra ou tirar', async () => {
+    await montar([{ ...SALVO, destino_rotulo: { obra: null, obraPublicada: false, capitulo: null } }]);
+    expect(screen.getByTestId('anuncio-abre-ad-7')).toHaveTextContent('Obra apagada');
+    fireEvent.click(screen.getByTitle('Editar'));
+    expect(screen.getByTestId('anuncio-destino-escolhido')).toHaveTextContent('Obra apagada');
+    expect(screen.getByText(/obra deste anúncio foi apagada/)).toBeInTheDocument();
+    expect(screen.queryByText(/capítulo escolhido foi apagado/)).not.toBeInTheDocument();
   });
 });
 

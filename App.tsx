@@ -283,6 +283,14 @@ const App: React.FC = () => {
     setView(ViewMode.PROFILE);
   }, [user]);
 
+  // Catálogo inicial: a "página segura" do anúncio cuja obra saiu do ar ou
+  // não abre para este leitor (filtro parental). Projeto 805968.
+  const irParaOCatalogo = () => {
+    setPendingSeriesFocus(null);
+    setPendingEpisodeFocus(null);
+    setView(ViewMode.HQCINE);
+  };
+
   // Projeto 805968: clique no anúncio que abre obra ou capítulo da Lorflux
   // (utils/destinoAnuncio.ts). Fecha o player ou o leitor, vai para a aba da
   // obra e a abre (no capítulo, se houver). Obra fora do ar: catálogo.
@@ -292,12 +300,7 @@ const App: React.FC = () => {
       if (!d) return;
       setSearchOpen(false);
       setAgendaOpen(false);
-      if (d.tipo === 'catalogo') {
-        setPendingSeriesFocus(null);
-        setPendingEpisodeFocus(null);
-        setView(ViewMode.HQCINE);
-        return;
-      }
+      if (d.tipo === 'catalogo') { irParaOCatalogo(); return; }
       if (d.contentType === 'hiqua') setView(ViewMode.HIQUA);
       else if (d.contentType === 'vcine') setView(ViewMode.VCINE);
       else setView(ViewMode.HQCINE);
@@ -585,6 +588,7 @@ const App: React.FC = () => {
             focusSeriesId={pendingSeriesFocus}
             focusEpisodeId={pendingEpisodeFocus}
             onFocusConsumed={() => { setPendingSeriesFocus(null); setPendingEpisodeFocus(null); }}
+            onObraIndisponivel={irParaOCatalogo}
             onOpenAgenda={() => setAgendaOpen(true)}
             onOpenSeriesElsewhere={handleSearchSelect}
             onOpen={(ep, series) => {
@@ -600,6 +604,7 @@ const App: React.FC = () => {
             focusSeriesId={pendingSeriesFocus}
             focusEpisodeId={pendingEpisodeFocus}
             onFocusConsumed={() => { setPendingSeriesFocus(null); setPendingEpisodeFocus(null); }}
+            onObraIndisponivel={irParaOCatalogo}
             onOpenAgenda={() => setAgendaOpen(true)}
             onOpenSeriesElsewhere={handleSearchSelect}
             onOpen={(ep, series) => {
@@ -615,6 +620,7 @@ const App: React.FC = () => {
             focusSeriesId={pendingSeriesFocus}
             focusEpisodeId={pendingEpisodeFocus}
             onFocusConsumed={() => { setPendingSeriesFocus(null); setPendingEpisodeFocus(null); }}
+            onObraIndisponivel={irParaOCatalogo}
             onOpenAgenda={() => setAgendaOpen(true)}
             onOpenSeriesElsewhere={handleSearchSelect}
             onOpen={(ep, series, episodes) => {

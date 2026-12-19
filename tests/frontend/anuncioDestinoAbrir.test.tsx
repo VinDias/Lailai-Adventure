@@ -99,6 +99,26 @@ describe('a aba abre o que o anúncio pediu', () => {
   });
 });
 
+describe('revisão de 19/12: obra que o leitor não pode abrir', () => {
+  it('404 (filtro parental, fora do ar) avisa quem chamou, em vez de nada acontecer', async () => {
+    vi.mocked(api.getRecommendations).mockResolvedValue([obra({ _id: 'x', title: 'Recomendada' })] as any);
+    vi.mocked(api.getSeriesById).mockRejectedValue(Object.assign(new Error('Série não encontrada.'), { status: 404 }));
+    const indisponivel = vi.fn();
+    render(<VFilm user={null} onOpen={vi.fn()} focusSeriesId="obra-1" onFocusConsumed={vi.fn()} onObraIndisponivel={indisponivel} />);
+    await waitFor(() => expect(indisponivel).toHaveBeenCalled());
+  });
+
+  it('capítulo e obra que não abrem: também avisa', async () => {
+    vi.mocked(api.getRecommendations).mockResolvedValue([obra({ content_type: 'hiqua' })] as any);
+    vi.mocked(api.getSeriesById).mockRejectedValue(new Error('404'));
+    const indisponivel = vi.fn();
+    const onOpen = vi.fn();
+    render(<HiQua user={null} onOpen={onOpen} focusSeriesId="obra-1" focusEpisodeId="cap-3" onFocusConsumed={vi.fn()} onObraIndisponivel={indisponivel} />);
+    await waitFor(() => expect(indisponivel).toHaveBeenCalled());
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
 describe('App: o clique no anúncio troca de aba e abre a obra', () => {
   const user = { id: 'u1', email: 'l@x.test', nome: 'Leitor', avatar: '', isPremium: false, role: 'user', provider: 'local', criadoEm: '2026-01-01T00:00:00.000Z', followingChannelIds: [] };
   const abaAtiva = (label: string) => !!screen.getByText(label).closest('button')?.className.includes('text-rose-500');
@@ -120,6 +140,15 @@ describe('App: o clique no anúncio troca de aba e abre a obra', () => {
     expect(await screen.findByRole('heading', { name: 'Lua Vermelha', level: 2 })).toBeInTheDocument();
 
     act(() => abrirDestinoDoAnuncio({ tipo: 'catalogo' }));
+    await waitFor(() => expect(abaAtiva('ANICOM')).toBe(true));
+  });
+
+  it('obra que não abre para o leitor: a aba troca e volta ao catálogo inicial', async () => {
+    vi.mocked(api.getSeriesById).mockRejectedValue(Object.assign(new Error('Série não encontrada.'), { status: 404 }));
+    render(<App />);
+    await waitFor(() => expect(abaAtiva('ANICOM')).toBe(true));
+    act(() => abrirDestinoDoAnuncio({ tipo: 'obra', seriesId: 'bloqueada', contentType: 'vcine' }));
+    await waitFor(() => expect(api.getSeriesById).toHaveBeenCalledWith('bloqueada'));
     await waitFor(() => expect(abaAtiva('ANICOM')).toBe(true));
   });
 });

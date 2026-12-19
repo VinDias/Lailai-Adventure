@@ -25,6 +25,9 @@ interface HiQuaProps {
   // Projeto 805968: anúncio que abre um capítulo. Com ele, a obra abre direto no capítulo.
   focusEpisodeId?: string | null;
   onFocusConsumed?: () => void;
+  // A obra pedida não abre para este leitor (fora do ar, filtro parental):
+  // quem chamou leva ao catálogo, em vez de nada acontecer.
+  onObraIndisponivel?: () => void;
   onOpenAgenda?: () => void;
   // Abre uma obra em OUTRA tela (usado pela CanalPublico — ver HQCine.tsx
   // para o comentário completo). Opcional para não quebrar quem já
@@ -32,7 +35,7 @@ interface HiQuaProps {
   onOpenSeriesElsewhere?: (seriesId: string, contentType?: string) => void;
 }
 
-const HiQua: React.FC<HiQuaProps> = ({ user, onOpen, focusSeriesId, focusEpisodeId, onFocusConsumed, onOpenAgenda, onOpenSeriesElsewhere }) => {
+const HiQua: React.FC<HiQuaProps> = ({ user, onOpen, focusSeriesId, focusEpisodeId, onObraIndisponivel, onFocusConsumed, onOpenAgenda, onOpenSeriesElsewhere }) => {
   const t = useT();
   const { lang } = useI18n();
   const { ad_frequency_feed } = useSettings();
@@ -181,10 +184,10 @@ const HiQua: React.FC<HiQuaProps> = ({ user, onOpen, focusSeriesId, focusEpisode
   // obra fora do ar fica no catálogo (página segura, projeto 805968).
   const abrirObraPeloId = (seriesId: string) => {
     api.getSeriesById(seriesId).then((s: any) => {
-      if (!s) return;
+      if (!s) { onObraIndisponivel?.(); return; }
       if (s.content_type && s.content_type !== 'hiqua' && onOpenSeriesElsewhere) onOpenSeriesElsewhere(seriesId, s.content_type);
       else handleOpenSeries(s);
-    }).catch(() => {});
+    }).catch(() => onObraIndisponivel?.());
   };
 
   useEffect(() => {

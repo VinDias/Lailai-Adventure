@@ -65,9 +65,16 @@ async function validarDestino(corpo, atual = null) {
     return { obra_id: null, capitulo_id: null };
   }
   if (!vazio(corpo.link_url) && String(corpo.link_url).trim() !== '') throw erro(400, LINK_E_OBRA);
-  if (!mongoose.Types.ObjectId.isValid(obra)) throw erro(400, 'Obra não encontrada.');
-  if (!(await Series.exists({ _id: obra }))) throw erro(400, 'Obra não encontrada.');
-  if (capitulo) {
+  // A obra e o capítulo JÁ SALVOS no anúncio passam mesmo que tenham sido
+  // apagados depois: editar o título ou a data não pode ser barrado por isso
+  // (o site já leva ao catálogo ou à obra). Só o que é escolhido agora é conferido.
+  const mesmaObra = obra === obraAtual;
+  const mesmoCapitulo = !!capitulo && mesmaObra && !!atual && capitulo === (atual.capitulo_id ? String(atual.capitulo_id) : null);
+  if (!mesmaObra) {
+    if (!mongoose.Types.ObjectId.isValid(obra)) throw erro(400, 'Obra não encontrada.');
+    if (!(await Series.exists({ _id: obra }))) throw erro(400, 'Obra não encontrada.');
+  }
+  if (capitulo && !mesmoCapitulo) {
     if (!mongoose.Types.ObjectId.isValid(capitulo)) throw erro(400, 'Capítulo não encontrado.');
     const ep = await Episode.findById(capitulo).select('seriesId').lean();
     if (!ep) throw erro(400, 'Capítulo não encontrado.');

@@ -875,7 +875,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     try {
       const updated = await api.updateAd(id, { isActive: !ad.isActive });
       // O estado do vídeo vem só na lista (GET /api/admin/ads): fica o que já estava.
-      setAdsList(prev => prev.map(a => (a._id || a.id) === id ? { ...updated, video: a.video } : a));
+      // O rótulo do destino (obra e capítulo) também: sem ele a edição perdia o capítulo.
+      setAdsList(prev => prev.map(a => (a._id || a.id) === id ? { ...updated, video: a.video, destino_rotulo: updated?.destino_rotulo ?? a.destino_rotulo } : a));
     } catch { alert('Erro ao atualizar status.'); }
   };
 
@@ -2578,17 +2579,21 @@ export const TagsChipInput = ({ value, onChange }: { value: string[]; onChange: 
  */
 function destinoDoAnuncioSalvo(ad: any): (DestinoEscolhido & { aviso?: string }) | null {
   if (!ad?.obra_id) return null;
+  // O capítulo salvo vem do PRÓPRIO anúncio (capitulo_id), nunca do rótulo:
+  // rótulo faltando não pode virar "capítulo apagado" nem tirar o capítulo.
   const r = ad.destino_rotulo;
   const cap = r?.capitulo ?? null;
+  const capituloId = ad.capitulo_id ? String(ad.capitulo_id) : null;
   const avisos: string[] = [];
-  if (r && !r.obraPublicada) avisos.push('A obra não está publicada: enquanto não for, o anúncio leva ao catálogo.');
-  if (ad.capitulo_id && !cap) avisos.push('O capítulo escolhido foi apagado: o anúncio abre a obra inteira.');
+  if (r && !r.obra) avisos.push('A obra deste anúncio foi apagada: ele leva ao catálogo. Escolha outra obra ou tire.');
+  else if (r && !r.obraPublicada) avisos.push('A obra não está publicada: enquanto não for, o anúncio leva ao catálogo.');
+  if (r && r.obra && capituloId && !cap) avisos.push('O capítulo escolhido foi apagado: o anúncio abre a obra inteira.');
   else if (cap && !cap.publicado) avisos.push('O capítulo não está publicado: enquanto não for, o anúncio abre a obra.');
   return {
     obraId: String(ad.obra_id),
-    obraTitulo: r?.obra ?? 'Obra',
-    capituloId: cap ? String(ad.capitulo_id) : null,
-    capituloRotulo: cap ? rotuloDoCapitulo(cap) : null,
+    obraTitulo: r ? (r.obra ?? 'Obra apagada') : 'Obra escolhida',
+    capituloId,
+    capituloRotulo: cap ? rotuloDoCapitulo(cap) : capituloId ? (r ? 'Capítulo apagado' : 'Capítulo escolhido') : null,
     ...(avisos.length ? { aviso: avisos.join(' ') } : {}),
   };
 }
