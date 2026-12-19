@@ -6,7 +6,7 @@ const requireAdmin = require('../middlewares/requireAdmin');
 const logger = require('../utils/logger');
 const pick = require('../utils/pick');
 
-const AD_FIELDS = ['title', 'image_url', 'video_url', 'video_id', 'link_url', 'advertiser', 'tipo', 'formato', 'isActive', 'startsAt', 'endsAt'];
+const AD_FIELDS = ['title', 'image_url', 'video_url', 'video_id', 'link_url', 'obra_id', 'capitulo_id', 'advertiser', 'tipo', 'formato', 'isActive', 'startsAt', 'endsAt'];
 const TIPOS = ['terceiro', 'promocao'];
 const FORMATOS = ['banner', 'tela_cheia'];
 const FORMATO_INVALIDO = "formato deve ser 'banner' ou 'tela_cheia'.";
@@ -14,6 +14,7 @@ const BANNER_SEM_VIDEO = 'O Banner de Feed não toca vídeo: tire o vídeo ou es
 const { parsePeriod } = require('../services/royaltyReportService');
 const { buildAdsReport } = require('../services/adsReportService');
 const anuncioVideo = require('../services/anuncioVideoService');
+const destino = require('../services/anuncioDestinoService');
 
 const preenchido = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -66,6 +67,26 @@ router.delete('/videos/:videoId', verifyToken, requireAdmin, async (req, res) =>
   }
 });
 
+// ─── Projeto 805968: seletor de obra ou capítulo (botão "+" da URL de destino) ─
+
+// GET /api/admin/ads/obras?q=&pagina= — busca das obras, 20 por página
+router.get('/obras', verifyToken, requireAdmin, async (req, res) => {
+  try {
+    res.json(await destino.buscarObras({ q: req.query.q, pagina: req.query.pagina }));
+  } catch (err) {
+    responderErro(res, err, 'GET /obras', 'Erro ao buscar as obras.');
+  }
+});
+
+// GET /api/admin/ads/obras/:id/capitulos?q=&pagina= — capítulos da obra, com busca
+router.get('/obras/:id/capitulos', verifyToken, requireAdmin, async (req, res) => {
+  try {
+    res.json(await destino.capitulosDaObra(req.params.id, { q: req.query.q, pagina: req.query.pagina }));
+  } catch (err) {
+    responderErro(res, err, 'GET /obras/:id/capitulos', 'Erro ao buscar os capítulos.');
+  }
+});
+
 // GET /api/admin/ads/relatorio?period=YYYY-MM — impressões e cliques do mês,
 // separados em anúncios de terceiros e promoção das produções da Lorflux.
 router.get('/relatorio', verifyToken, requireAdmin, async (req, res) => {
@@ -83,7 +104,7 @@ router.get('/relatorio', verifyToken, requireAdmin, async (req, res) => {
 router.get('/', verifyToken, requireAdmin, async (req, res) => {
   try {
     const ads = await Ad.find().sort({ createdAt: -1 }).lean();
-    res.json(await anuncioVideo.anexarAosAnunciosDoAdmin(ads));
+    res.json(await destino.anexarRotulos(await anuncioVideo.anexarAosAnunciosDoAdmin(ads)));
   } catch (err) {
     logger.error('[Ads] GET /', err);
     res.status(500).json({ error: 'Erro ao buscar anúncios.' });
@@ -115,6 +136,7 @@ router.post('/', verifyToken, requireAdmin, async (req, res) => {
     if (!preenchido(image_url) && !comVideo) {
       return res.status(400).json({ error: SEM_MIDIA });
     }
+    const interno = (await destino.validarDestino(req.body)) || {};
 
     const ad = await Ad.create({
       title, image_url: preenchido(image_url) ? image_url : undefined,
@@ -122,6 +144,7 @@ router.post('/', verifyToken, requireAdmin, async (req, res) => {
       video_url: comVideo ? undefined : video_url,
       video_id: comVideo ? String(video_id).trim() : null,
       link_url, advertiser, tipo, formato, startsAt, endsAt,
+      ...interno,
     });
     logger.info(`[Admin] Anúncio criado: ${title}${comVideo ? ` (vídeo ${ad.video_id})` : ''}`);
     res.status(201).json(ad);
@@ -143,6 +166,12 @@ router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
     if (!atual) return res.status(404).json({ error: 'Anúncio não encontrado.' });
 
     const mudancas = pick(req.body, AD_FIELDS);
+    delete mudancas.obra_id; delete mudancas.capitulo_id;
+    const interno = await destino.validarDestino(req.body, atual);
+    if (interno) Object.assign(mudancas, interno);
+    else if (atual.obra_id && preenchido(mudancas.link_url)) {
+      return res.status(400).json({ error: destino.LINK_E_OBRA });
+    }
     const unset = {};
     if ('video_id' in mudancas) {
       const novo = mudancas.video_id === null || mudancas.video_id === '' ? null : mudancas.video_id;

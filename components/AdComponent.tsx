@@ -5,6 +5,7 @@ import { useSettings } from '../contexts/SettingsContext';
 import { useT } from '../contexts/I18nContext';
 import { api } from '../services/api';
 import VideoAnuncioPlayer from './VideoAnuncioPlayer';
+import { destinoInterno, anuncioClicavel, abrirDestinoDoAnuncio } from '../utils/destinoAnuncio';
 
 interface AdComponentProps {
   onFinish: () => void;
@@ -64,9 +65,18 @@ const AdComponent: React.FC<AdComponentProps> = ({ onFinish }) => {
   // Fase 8: anúncio com vídeo enviado pode não ter imagem; a capa vem do Bunny.
   const capa: string | undefined = ad.image_url || ad.capa_url || undefined;
 
+  // Projeto 805968: anúncio que abre obra ou capítulo da Lorflux fica no app
+  // (fecha o pulável e o App abre o destino); o de fora abre em outra aba.
+  const destino = destinoInterno(ad);
+  const clicavel = anuncioClicavel(ad);
   const handleAdClick = () => {
-    if (!ad.link_url) return;
+    if (!clicavel) return;
     api.trackAdClick(ad._id || ad.id);
+    if (destino) {
+      onFinish();
+      abrirDestinoDoAnuncio(destino);
+      return;
+    }
     window.open(ad.link_url, '_blank', 'noopener,noreferrer');
   };
 
@@ -74,7 +84,7 @@ const AdComponent: React.FC<AdComponentProps> = ({ onFinish }) => {
     <div className="fixed inset-0 z-[5000] bg-black flex flex-col items-center justify-center p-8 text-center animate-apple">
       <div
         className="w-full max-w-xs aspect-[9/16] bg-zinc-900 rounded-3xl overflow-hidden border border-white/10 mb-8 relative"
-        style={{ cursor: ad.link_url ? 'pointer' : 'default' }}
+        style={{ cursor: clicavel ? 'pointer' : 'default' }}
         onClick={handleAdClick}
       >
         {isVideo ? (
@@ -108,7 +118,7 @@ const AdComponent: React.FC<AdComponentProps> = ({ onFinish }) => {
             {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
         )}
-        {ad.link_url && (
+        {clicavel && (
           <div className="absolute bottom-6 left-6 right-6 py-3 bg-white text-black text-xs font-black rounded-xl tracking-wide">
             {t('ads.learnMore')}
           </div>

@@ -832,12 +832,24 @@ class ApiService {
 
   // Fase 8: o anúncio tem imagem OU vídeo enviado (`video_id`, de
   // autorizarEnvioVideoAnuncio). `video_id: null` tira o vídeo do anúncio.
-  async createAd(data: { title: string; image_url?: string; video_id?: string | null; video_url?: string; tipo?: 'terceiro' | 'promocao'; formato?: LugarDoAnuncio; link_url?: string; advertiser?: string; startsAt?: string; endsAt?: string }) {
+  async createAd(data: { title: string; image_url?: string; video_id?: string | null; video_url?: string; tipo?: 'terceiro' | 'promocao'; formato?: LugarDoAnuncio; link_url?: string; obra_id?: string | null; capitulo_id?: string | null; advertiser?: string; startsAt?: string; endsAt?: string }) {
     return this.request<any>('/admin/ads', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateAd(id: string, data: Partial<{ title: string; image_url: string; video_id: string | null; video_url: string; tipo: 'terceiro' | 'promocao'; formato: LugarDoAnuncio; link_url: string; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
+  async updateAd(id: string, data: Partial<{ title: string; image_url: string; video_id: string | null; video_url: string; tipo: 'terceiro' | 'promocao'; formato: LugarDoAnuncio; link_url: string; obra_id: string | null; capitulo_id: string | null; advertiser: string; isActive: boolean; startsAt: string; endsAt: string }>) {
     return this.request<any>(`/admin/ads/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+  }
+
+  // ─── Projeto 805968: seletor de obra ou capítulo do anúncio (botão "+") ──
+  // routes/ads.js. 20 por página; `temMais` diz se há próxima página.
+  async buscarObrasDoAnuncio(q: string, pagina = 1) {
+    const qs = new URLSearchParams({ q, pagina: String(pagina) });
+    return this.request<{ itens: { _id: string; title: string; cover_image: string | null; content_type: string; isPublished: boolean }[]; pagina: number; temMais: boolean }>(`/admin/ads/obras?${qs}`);
+  }
+
+  async capitulosDaObraDoAnuncio(obraId: string, q: string, pagina = 1) {
+    const qs = new URLSearchParams({ q, pagina: String(pagina) });
+    return this.request<{ itens: { _id: string; title: string; episode_number: number; publicado: boolean }[]; pagina: number; total: number; temMais: boolean }>(`/admin/ads/obras/${encodeURIComponent(obraId)}/capitulos?${qs}`);
   }
 
   // ─── Fase 8, item 2: vídeo do anúncio enviado no cadastro ─────────────────

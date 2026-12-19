@@ -20,6 +20,8 @@ import EnvioPastaEpisodio from '../EnvioEpisodio/EnvioPastaEpisodio';
 import GradePaineis from '../EnvioEpisodio/GradePaineis';
 import MidiaPorIdioma from '../MidiaPorIdioma';
 import VideoDoAnuncio from './VideoDoAnuncio';
+import SeletorObraAnuncio, { rotuloDoCapitulo } from './SeletorObraAnuncio';
+import type { DestinoEscolhido } from './SeletorObraAnuncio';
 import type { MudancaDoVideo } from './VideoDoAnuncio';
 import { EscolhaDoFormato, PreviaDoAnuncio } from './FormatoDoAnuncio';
 import type { LugarDoAnuncio } from '../../utils/escolherAnuncio';
@@ -260,8 +262,10 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const [editingAd, setEditingAd] = useState<any>(null);
   // `video_id`: vídeo enviado no cadastro (fase 8); `video_url`: o endereço
   // antigo digitado, que só aparece para ser tirado.
-  const [adForm, setAdForm] = useState<{ title: string; image_url: string; video_url: string; video_id: string | null; link_url: string; advertiser: string; tipo: 'terceiro' | 'promocao'; formato: LugarDoAnuncio | ''; startsAt: string; endsAt: string }>({ title: '', image_url: '', video_url: '', video_id: null, link_url: '', advertiser: '', tipo: 'terceiro', formato: '', startsAt: '', endsAt: '' });
+  const [adForm, setAdForm] = useState<{ title: string; image_url: string; video_url: string; video_id: string | null; link_url: string; destino: (DestinoEscolhido & { aviso?: string }) | null; advertiser: string; tipo: 'terceiro' | 'promocao'; formato: LugarDoAnuncio | ''; startsAt: string; endsAt: string }>({ title: '', image_url: '', video_url: '', video_id: null, link_url: '', destino: null, advertiser: '', tipo: 'terceiro', formato: '', startsAt: '', endsAt: '' });
   const [savingAd, setSavingAd] = useState(false);
+  // Projeto 805968: o seletor de obra ou capítulo (botão "+" da URL de destino).
+  const [seletorDeObraAberto, setSeletorDeObraAberto] = useState(false);
   const [adMsg, setAdMsg] = useState('');
   // Envio do vídeo em andamento (o salvar espera) e o vídeo que o anúncio tem salvo.
   const [videoDoAnuncioOcupado, setVideoDoAnuncioOcupado] = useState(false);
@@ -748,7 +752,8 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
   const openNewAd = () => {
     cancelar('anuncio');
     setEditingAd(null);
-    setAdForm({ title: '', image_url: '', video_url: '', video_id: null, link_url: '', advertiser: '', tipo: 'terceiro', formato: '', startsAt: '', endsAt: '' });
+    setAdForm({ title: '', image_url: '', video_url: '', video_id: null, link_url: '', destino: null, advertiser: '', tipo: 'terceiro', formato: '', startsAt: '', endsAt: '' });
+    setSeletorDeObraAberto(false);
     videoSalvoDoAnuncio.current = null;
     setVideoDoAnuncioOcupado(false);
     setAdMsg('');
@@ -760,6 +765,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     setEditingAd(ad);
     setAdForm({
       title: ad.title, image_url: ad.image_url ?? '', video_url: ad.video_url ?? '', video_id: ad.video_id ?? null, link_url: ad.link_url ?? '',
+      destino: destinoDoAnuncioSalvo(ad),
       advertiser: ad.advertiser ?? '',
       tipo: ad.tipo === 'promocao' ? 'promocao' : 'terceiro',
       // Antigo ainda sem formato: com vídeo só pode ser tela cheia; sem vídeo, o admin escolhe.
@@ -769,6 +775,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
     });
     videoSalvoDoAnuncio.current = ad.video_id ?? null;
     setVideoDoAnuncioOcupado(false);
+    setSeletorDeObraAberto(false);
     setAdMsg('');
     setShowAdModal(true);
   };
@@ -826,7 +833,15 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
       // O banner não leva vídeo nenhum.
       if (!adForm.formato) return;
       const semEndereco = adForm.video_id || adForm.formato === 'banner';
-      const payload = { ...adForm, formato: adForm.formato, video_url: semEndereco ? '' : adForm.video_url, startsAt: adForm.startsAt || undefined, endsAt: adForm.endsAt || undefined };
+      // Projeto 805968: obra ou capítulo vai como ID; com obra, o link de fora vai vazio.
+      const { destino, ...resto } = adForm;
+      const payload = {
+        ...resto, formato: adForm.formato, video_url: semEndereco ? '' : adForm.video_url,
+        link_url: destino ? '' : adForm.link_url,
+        obra_id: destino ? destino.obraId : null,
+        capitulo_id: destino ? destino.capituloId : null,
+        startsAt: adForm.startsAt || undefined, endsAt: adForm.endsAt || undefined,
+      };
       if (editingAd) {
         const updated = await api.updateAd(editingAd._id || editingAd.id, payload);
         setAdsList(prev => prev.map(a => (a._id || a.id) === (editingAd._id || editingAd.id) ? updated : a));
@@ -836,7 +851,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
       }
       videoSalvoDoAnuncio.current = adForm.video_id;
       // Com vídeo, a lista volta do servidor com o estado dele (convertendo, pronto).
-      if (adForm.video_id) api.getAds().then(lista => { if (Array.isArray(lista)) setAdsList(lista); }).catch(() => {});
+      if (adForm.video_id || adForm.destino) api.getAds().then(lista => { if (Array.isArray(lista)) setAdsList(lista); }).catch(() => {});
       setAdMsg(editingAd ? 'Anúncio atualizado!' : 'Anúncio criado!');
       agendar('anuncio', () => { setAdMsg(''); setShowAdModal(false); }, 1200);
     } catch (err: any) {
@@ -1596,6 +1611,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                             )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                            {ad.destino_rotulo && <span data-testid={`anuncio-abre-${id}`} title="Abre na Lorflux" className="max-w-[14rem] truncate px-2 py-1 bg-rose-500/10 rounded-lg text-[10px] font-black text-rose-300">{ad.destino_rotulo.obra ?? 'Obra apagada'}{ad.destino_rotulo.capitulo ? ` · Cap. ${ad.destino_rotulo.capitulo.episode_number}` : ''}</span>}
                             {ad.link_url && <a href={ad.link_url} target="_blank" rel="noreferrer" className="p-2 bg-white/5 rounded-lg text-zinc-500 hover:text-white transition-all"><ExternalLink size={15} /></a>}
                             <button onClick={() => handleToggleAd(ad)} className="p-2 bg-white/5 rounded-lg transition-all" title={ad.isActive ? 'Desativar' : 'Ativar'}>
                               {ad.isActive ? <ToggleRight size={18} className="text-emerald-400" /> : <ToggleLeft size={18} className="text-zinc-600" />}
@@ -2361,7 +2377,7 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                   style={{ minHeight: 120 }}
                 >
                   {adForm.image_url && adForm.formato ? (
-                    <PreviaDoAnuncio formato={adForm.formato} imagem={adForm.image_url} titulo={adForm.title} anunciante={adForm.advertiser} link={adForm.link_url} />
+                    <PreviaDoAnuncio formato={adForm.formato} imagem={adForm.image_url} titulo={adForm.title} anunciante={adForm.advertiser} link={adForm.destino ? 'lorflux' : adForm.link_url} />
                   ) : adForm.image_url ? (
                     <img src={adForm.image_url} alt="preview" className="w-full max-h-48 object-contain bg-black/30" />
                   ) : (
@@ -2414,7 +2430,41 @@ const AdminDashboard: React.FC<AdminProps> = ({ onLogout, currentSubView, setSub
                   <button type="button" onClick={() => setAdForm(f => ({ ...f, video_url: '' }))} className="shrink-0 text-rose-500 hover:text-rose-400 uppercase tracking-widest">Tirar</button>
                 </div>
               )}
-              <FormField label="URL de Destino (link)" value={adForm.link_url} onChange={v => setAdForm(f => ({ ...f, link_url: v }))} />
+              {/* Projeto 805968: o "+" abre a busca das obras da Lorflux; o link de fora continua para anunciante externo. */}
+              <div>
+                <label htmlFor="anuncio-url-destino" className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">URL de Destino (link)</label>
+                {adForm.destino ? (
+                  <div data-testid="anuncio-destino-escolhido" className="flex items-center gap-2 bg-rose-500/10 border border-rose-500/30 rounded-2xl px-4 py-3">
+                    <BookOpen size={16} className="text-rose-400 shrink-0" />
+                    <span className="flex-1 min-w-0 text-sm font-bold">
+                      <span className="block text-[10px] font-black text-zinc-500 uppercase tracking-widest">Abre na Lorflux</span>
+                      <span className="block truncate">{adForm.destino.obraTitulo}{adForm.destino.capituloRotulo ? ` · ${adForm.destino.capituloRotulo}` : ' · obra inteira'}</span>
+                    </span>
+                    <button type="button" onClick={() => setSeletorDeObraAberto(true)} className="shrink-0 text-[10px] font-black text-zinc-400 hover:text-white uppercase tracking-widest">Trocar</button>
+                    <button type="button" onClick={() => setAdForm(f => ({ ...f, destino: null }))} className="shrink-0 text-[10px] font-black text-rose-500 hover:text-rose-400 uppercase tracking-widest">Tirar</button>
+                  </div>
+                ) : (
+                  <div className="flex items-stretch gap-2">
+                    <input
+                      id="anuncio-url-destino"
+                      type="text"
+                      value={adForm.link_url}
+                      onChange={e => setAdForm(f => ({ ...f, link_url: e.target.value }))}
+                      placeholder="https://... (anunciante de fora)"
+                      className="flex-1 min-w-0 bg-black/5 dark:bg-white/5 border border-[var(--border-color)] rounded-2xl px-4 py-3 text-[var(--text-color)] text-sm font-bold outline-none focus:border-rose-500 transition-colors"
+                    />
+                    <button type="button" onClick={() => setSeletorDeObraAberto(true)} aria-label="Escolher obra ou capítulo da Lorflux" title="Escolher obra ou capítulo da Lorflux" className="shrink-0 px-4 rounded-2xl bg-rose-600 text-white hover:bg-rose-500 transition-colors"><Plus size={18} /></button>
+                  </div>
+                )}
+                {adForm.destino?.aviso && <p className="text-[11px] text-amber-400 font-bold mt-1">{adForm.destino.aviso}</p>}
+                {!adForm.destino && <p className="text-[10px] text-zinc-600 font-bold mt-1">O "+" escolhe uma obra ou capítulo da Lorflux: quem clicar continua na plataforma.</p>}
+              </div>
+              {seletorDeObraAberto && (
+                <SeletorObraAnuncio
+                  onFechar={() => setSeletorDeObraAberto(false)}
+                  onEscolher={d => { setAdForm(f => ({ ...f, destino: d, link_url: '' })); setSeletorDeObraAberto(false); }}
+                />
+              )}
               <div>
                 <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">Tipo</label>
                 <select
@@ -2520,6 +2570,28 @@ export const TagsChipInput = ({ value, onChange }: { value: string[]; onChange: 
     </div>
   );
 };
+
+/**
+ * Destino salvo do anúncio (obra_id, capitulo_id e os nomes que a lista do
+ * admin traz em `destino_rotulo`) no formato do formulário. Capítulo apagado
+ * depois de escolhido: o anúncio já abre a obra; o aviso diz isso.
+ */
+function destinoDoAnuncioSalvo(ad: any): (DestinoEscolhido & { aviso?: string }) | null {
+  if (!ad?.obra_id) return null;
+  const r = ad.destino_rotulo;
+  const cap = r?.capitulo ?? null;
+  const avisos: string[] = [];
+  if (r && !r.obraPublicada) avisos.push('A obra não está publicada: enquanto não for, o anúncio leva ao catálogo.');
+  if (ad.capitulo_id && !cap) avisos.push('O capítulo escolhido foi apagado: o anúncio abre a obra inteira.');
+  else if (cap && !cap.publicado) avisos.push('O capítulo não está publicado: enquanto não for, o anúncio abre a obra.');
+  return {
+    obraId: String(ad.obra_id),
+    obraTitulo: r?.obra ?? 'Obra',
+    capituloId: cap ? String(ad.capitulo_id) : null,
+    capituloRotulo: cap ? rotuloDoCapitulo(cap) : null,
+    ...(avisos.length ? { aviso: avisos.join(' ') } : {}),
+  };
+}
 
 const FormField = ({ label, value, onChange, required = false }: { label: string; value: string; onChange: (v: string) => void; required?: boolean }) => (
   <div>

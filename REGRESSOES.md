@@ -452,6 +452,24 @@ uma passando sem o defeito e falhando com ele.
 - (e) Corrida de milissegundos entre salvar e descartar.
 - (f) "Convertendo" não tem prazo máximo além da varredura.
 
+## 19/12/2026: a obra pedida que não estava na lista da aba (foco calado)
+
+Achado ao fazer o anúncio que abre obra ou capítulo (projeto 805968). O foco
+numa obra (`focusSeriesId`, usado pelo deep link do push e agora pelo anúncio)
+só abria se a obra estivesse na lista que a aba carregou. A lista vem da
+recomendação, que traz só parte do catálogo: obra fora dela não abria e o
+pedido ficava parado sem aviso. Agora a aba busca a obra pelo ID
+(`abrirObraPeloId` em HQCine, VFilm e HiQua); obra de outra aba vai para a aba
+dela; obra fora do ar fica no catálogo.
+
+- Teste: `tests/frontend/anuncioDestinoAbrir.test.tsx`, "obra fora da lista
+  recomendada da aba é buscada pelo ID e abre". Provado em 19/12 numa cópia no
+  scratchpad com o `else abrirObraPeloId(...)` tirado do HiQua: falhou.
+- Junto, do mesmo trabalho (recurso novo, não conserto), provados do mesmo
+  jeito: destino resolvido na lista pública (`tests/backend/anuncioDestinoObra.test.js`,
+  3 testes falham sem `resolverParaOSite`) e o clique da tela cheia que fica
+  no app (`tests/frontend/anuncioDestinoObra.test.tsx`).
+
 ## 13/12/2026: o painel admin sem largura no celular
 
 **Não voltou: nunca tinha sido consertado.** A seção do Desfazer (acima) já

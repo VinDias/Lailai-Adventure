@@ -22,6 +22,8 @@ interface HiQuaProps {
   user: User | null;
   onOpen: (ep: Episode, s: Series, episodes: any[]) => void;
   focusSeriesId?: string | null;
+  // Projeto 805968: anúncio que abre um capítulo. Com ele, a obra abre direto no capítulo.
+  focusEpisodeId?: string | null;
   onFocusConsumed?: () => void;
   onOpenAgenda?: () => void;
   // Abre uma obra em OUTRA tela (usado pela CanalPublico — ver HQCine.tsx
@@ -30,7 +32,7 @@ interface HiQuaProps {
   onOpenSeriesElsewhere?: (seriesId: string, contentType?: string) => void;
 }
 
-const HiQua: React.FC<HiQuaProps> = ({ user, onOpen, focusSeriesId, onFocusConsumed, onOpenAgenda, onOpenSeriesElsewhere }) => {
+const HiQua: React.FC<HiQuaProps> = ({ user, onOpen, focusSeriesId, focusEpisodeId, onFocusConsumed, onOpenAgenda, onOpenSeriesElsewhere }) => {
   const t = useT();
   const { lang } = useI18n();
   const { ad_frequency_feed } = useSettings();
@@ -174,14 +176,32 @@ const HiQua: React.FC<HiQuaProps> = ({ user, onOpen, focusSeriesId, onFocusConsu
     }
   };
 
+  // Obra pedida que não está na lista desta aba (a recomendação traz só uma
+  // parte do catálogo): busca na API. Obra de outra aba vai para a aba dela;
+  // obra fora do ar fica no catálogo (página segura, projeto 805968).
+  const abrirObraPeloId = (seriesId: string) => {
+    api.getSeriesById(seriesId).then((s: any) => {
+      if (!s) return;
+      if (s.content_type && s.content_type !== 'hiqua' && onOpenSeriesElsewhere) onOpenSeriesElsewhere(seriesId, s.content_type);
+      else handleOpenSeries(s);
+    }).catch(() => {});
+  };
+
   useEffect(() => {
     if (!focusSeriesId || series.length === 0) return;
-    const target = series.find(s => s._id === focusSeriesId);
-    if (target) {
-      handleOpenSeries(target);
+    const seriesId = focusSeriesId;
+    // Projeto 805968: anúncio com capítulo abre o capítulo; capítulo que
+    // não abre (saiu do ar entre a lista e o clique) cai na obra.
+    if (focusEpisodeId) {
       onFocusConsumed?.();
+      handleContinuar(seriesId, focusEpisodeId).catch(() => abrirObraPeloId(seriesId));
+      return;
     }
-  }, [focusSeriesId, series]);
+    const target = series.find(s => s._id === seriesId);
+    onFocusConsumed?.();
+    if (target) handleOpenSeries(target);
+    else abrirObraPeloId(seriesId);
+  }, [focusSeriesId, focusEpisodeId, series]);
 
   // Botão voltar do Android: modal de detalhe da série conta como uma camada.
   useCamadaVoltar(!!selectedSeries, () => setSelectedSeries(null));
