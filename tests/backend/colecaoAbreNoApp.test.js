@@ -44,3 +44,15 @@ describe('a rota da coleção está coberta pelo App Link do app', () => {
     expect(sw).not.toMatch(/colecao/i);
   });
 });
+
+// Relato do Vin (21/12/2026): app já aberto não ia para a coleção. O manifest
+// pede ao Chrome que navegue a janela já aberta do app para o link novo; o
+// site também ouve a launchQueue (tests/frontend/colecoesApp.test.tsx).
+describe('app já aberto: o link novo navega a janela que está aberta', () => {
+  it('o manifest web pede navigate-existing no launch_handler', () => {
+    const manifest = JSON.parse(fs.readFileSync(publico('manifest.json'), 'utf8'));
+    const modo = manifest.launch_handler && manifest.launch_handler.client_mode;
+    const lista = Array.isArray(modo) ? modo : [modo];
+    expect(lista[0]).toBe('navigate-existing');
+  });
+});

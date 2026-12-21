@@ -45,7 +45,7 @@ import ParentalSettings from './components/ParentalSettings';
 import { videoDoEpisodio } from './utils/videoDoEpisodio';
 import ColecaoTela, { ItemAbrivel } from './components/Colecoes/ColecaoTela';
 import MinhasColecoes from './components/Colecoes/MinhasColecoes';
-import { colecaoIdDaUrl } from './utils/colecaoLink';
+import { colecaoIdDaUrl, ouvirAberturaComAppAberto } from './utils/colecaoLink';
 
 /**
  * Views que o AdminDashboard atende. Lista ÚNICA e exportada porque a
@@ -263,6 +263,17 @@ const App: React.FC = () => {
         setBooting(false);
       }
     })();
+  }, []);
+
+  // Link da coleção com o app Android JÁ ABERTO (relato do Vin, 21/12/2026):
+  // o Chrome não recarrega a página, entrega o endereço pela launchQueue.
+  // Sem isto o app só voltava para a frente na aba em que estava.
+  useEffect(() => {
+    ouvirAberturaComAppAberto((id) => {
+      setColecaoAbertaId(id);
+      setColecaoVoltarPara('catalogo');
+      setView(ViewMode.COLECAO);
+    });
   }, []);
 
   // Consome o deep link de push quando `user` vira truthy — cobre tanto o

@@ -20,3 +20,36 @@ export function linkDaColecao(id: string, loc: { hostname: string; origin: strin
   const noSite = /(^|\.)lorflux\.com$/i.test(loc.hostname);
   return `${noSite ? SITE : loc.origin}${PREFIXO}${id}`;
 }
+
+/**
+ * O id da coleção de um endereço COMPLETO (o `targetURL` que o Chrome entrega
+ * ao app), ou null. Só vale o endereço do site da Lorflux ou da origem de onde
+ * se está: um link de outro domínio não abre coleção.
+ */
+export function colecaoIdDoEndereco(endereco: string, origemAtual: string = window.location.origin): string | null {
+  let url: URL;
+  try { url = new URL(endereco, origemAtual); } catch { return null; }
+  const daLorflux = /(^|\.)lorflux\.com$/i.test(url.hostname) && url.protocol === 'https:';
+  if (!daLorflux && url.origin !== origemAtual) return null;
+  return colecaoIdDaUrl(url.pathname);
+}
+
+type LaunchParamsLike = { targetURL?: string | null };
+type LaunchQueueLike = { setConsumer: (fn: (p: LaunchParamsLike) => void) => void };
+
+/**
+ * App Android JÁ ABERTO (relato do Vin, 21/12/2026): tocar no link da coleção
+ * só trazia o app para a frente, na aba em que ele estava, porque o Chrome
+ * entrega o endereço novo pela fila de abertura (`window.launchQueue`) em vez
+ * de recarregar a página, e o site só lia o endereço ao carregar. Aqui o site
+ * passa a ouvir essa fila e abre a coleção quando o endereço é de uma.
+ * Navegador sem `launchQueue` (site comum, iPhone): não faz nada.
+ */
+export function ouvirAberturaComAppAberto(abrir: (id: string) => void, w: any = window): void {
+  const fila: LaunchQueueLike | undefined = w && w.launchQueue;
+  if (!fila || typeof fila.setConsumer !== 'function') return;
+  fila.setConsumer((params) => {
+    const id = params && params.targetURL ? colecaoIdDoEndereco(params.targetURL, w.location?.origin) : null;
+    if (id) abrir(id);
+  });
+}
