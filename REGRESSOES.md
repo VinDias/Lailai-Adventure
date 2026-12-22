@@ -511,6 +511,27 @@ e Facebook (cache e recorte de cada rede); a abertura no app Android com o app
 instalado; se o nginx da VPS entrega `/colecao/:id` ao Node (roteiro em
 `docs/deploy-colecoes-2026-12-19/ROTEIRO.md` no repositório do Fellipe, fora do git).
 
+## 21/12/2026: link da coleção com o app Android já aberto (garantia do 806283)
+
+Relato do Vin (99, conversa 17925741, 21/12 17:54): com o app aberto em segundo
+plano, tocar no link `/colecao/<id>` só trazia o app para a frente, na aba em
+que ele estava (Anicom); com o app fechado abria a coleção. Primeira vez (nada
+no `git log` nem aqui). Causa: o site só lia o endereço ao carregar a página, e
+com o app aberto o Chrome não recarrega: entrega o endereço novo pela fila de
+abertura (`window.launchQueue`). Conserto em duas pontas, nenhuma no app
+Android (sem rebuild nem Play): o manifest web pede `launch_handler`
+`navigate-existing` (o Chrome navega a janela já aberta) e o site ouve a
+`launchQueue` e abre a coleção (`utils/colecaoLink.ts`, `ouvirAberturaComAppAberto`).
+
+| Regra | Teste | Defeito reintroduzido (falha) |
+|---|---|---|
+| endereço de coleção que chega pela launchQueue abre a coleção, com e sem conta; raiz, outro domínio ou vazio não mexem na tela | `tests/frontend/colecoesApp.test.tsx` "link da coleção com o app já aberto" | App.tsx da main (sem ouvir a fila): 3 de 3 falham (provado em cópia no scratchpad, 21/12) |
+| o manifest pede `navigate-existing` | `tests/backend/colecaoAbreNoApp.test.js` "app já aberto" | manifest da main: falha |
+| só endereço https da Lorflux ou da própria origem vira coleção | `tests/frontend/colecaoLinkAppAberto.test.ts` | (função nova) |
+
+NÃO GARANTE: o que o Chrome do aparelho faz de fato (versão do Chrome, modo
+padrão do TWA). Só se vê no celular, com o app aberto em outra aba.
+
 ## 19/12/2026: a obra pedida que não estava na lista da aba (foco calado)
 
 Achado ao fazer o anúncio que abre obra ou capítulo (projeto 805968). O foco

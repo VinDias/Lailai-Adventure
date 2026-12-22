@@ -212,3 +212,52 @@ describe('Minhas coleções, pela Conta', () => {
     expect(screen.queryByRole('button', { name: /MINHAS COLEÇÕES/ })).not.toBeInTheDocument();
   });
 });
+
+/**
+ * Relato do Vin (21/12/2026, conversa 17925741): com o app Android JÁ ABERTO,
+ * tocar no link da coleção só trazia o app para a frente, na aba Anicom; com o
+ * app fechado funcionava. O Chrome não recarrega a página do app aberto: entrega
+ * o endereço pela `window.launchQueue`. Aqui a fila é simulada como o Chrome faz.
+ * NÃO GARANTE: o comportamento do Chrome no aparelho (só no celular).
+ */
+describe('link da coleção com o app já aberto (launchQueue)', () => {
+  let consumidor: ((p: { targetURL?: string }) => void) | null = null;
+  beforeEach(() => {
+    consumidor = null;
+    (window as any).launchQueue = { setConsumer: (fn: any) => { consumidor = fn; } };
+  });
+  afterEach(() => { delete (window as any).launchQueue; });
+
+  it('com conta, parado na aba Anicom: o link novo abre a coleção', async () => {
+    vi.mocked(api.bootstrapSession).mockResolvedValue(fakeUser);
+    render(<App />);
+    await screen.findByText('CINECOMICS');
+    expect(abaAtiva('ANICOM')).toBe(true);
+    expect(consumidor).not.toBeNull();
+    await act(async () => { consumidor!({ targetURL: `https://www.lorflux.com/colecao/${ID}` }); });
+    expect(await screen.findByText('Para ler à noite')).toBeInTheDocument();
+    expect(api.getColecao).toHaveBeenCalledWith(ID);
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    await screen.findByText('CINECOMICS');
+  });
+
+  it('sem conta, na tela de entrada: o link novo também abre a coleção', async () => {
+    render(<App />);
+    await screen.findByPlaceholderText('E-mail');
+    await act(async () => { consumidor!({ targetURL: `https://www.lorflux.com/colecao/${ID}` }); });
+    expect(await screen.findByText('Para ler à noite')).toBeInTheDocument();
+  });
+
+  it('abrir o app pelo ícone (endereço da raiz) ou link de outro site não mexe na tela', async () => {
+    vi.mocked(api.bootstrapSession).mockResolvedValue(fakeUser);
+    render(<App />);
+    await screen.findByText('CINECOMICS');
+    await act(async () => {
+      consumidor!({ targetURL: 'https://www.lorflux.com/' });
+      consumidor!({ targetURL: `https://golpe.example/colecao/${ID}` });
+      consumidor!({});
+    });
+    expect(api.getColecao).not.toHaveBeenCalled();
+    expect(abaAtiva('ANICOM')).toBe(true);
+  });
+});
