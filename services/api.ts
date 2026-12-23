@@ -36,6 +36,8 @@ export interface ColecaoCompleta {
   title: string;
   description: string;
   cover_image: string;
+  /** Instante da última alteração: vai no link compartilhado como ?v= (o cartão das redes é guardado por endereço). */
+  versao?: string;
   criador: { nome: string; avatar: string };
   ehDono: boolean;
   itens: ItemDaColecao[];

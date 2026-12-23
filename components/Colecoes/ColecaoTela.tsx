@@ -82,7 +82,7 @@ const ColecaoTela: React.FC<Props> = ({ colecaoId, user, onClose, onAbrirItem, o
   const avisar = (texto: string) => { setAviso(texto); setTimeout(() => setAviso(null), 2500); };
 
   const compartilhar = async () => {
-    const url = linkDaColecao(dados._id);
+    const url = linkDaColecao(dados._id, window.location, dados.versao);
     try {
       if (typeof navigator.share === 'function') {
         await navigator.share({ title: dados.title, url });

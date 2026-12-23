@@ -119,6 +119,17 @@ async function enviarCapa(arquivo, ownerId) {
 const PASTA_DAS_CAPAS = 'lorflux/colecoes/';
 
 /**
+ * Versão do link compartilhado: o instante da última alteração (capa, título,
+ * descrição). Muda a cada save, então o link novo é um endereço que WhatsApp,
+ * Facebook e companhia nunca viram e eles leem o cartão de novo; eles guardam o
+ * cartão POR ENDEREÇO, e trocar a capa sem trocar o endereço mostrava a antiga.
+ */
+function versaoDaColecao(c) {
+  const t = c && c.updatedAt ? new Date(c.updatedAt).getTime() : 0;
+  return t > 0 ? String(t) : '';
+}
+
+/**
  * Apaga do Bunny uma capa do nosso CDN, sem derrubar quem chamou. Só apaga
  * dentro de lorflux/colecoes/: a URL da capa vem do banco, e um valor
  * adulterado ou antigo (avatar, capa de obra, anúncio) nunca pode levar
@@ -338,6 +349,7 @@ async function verPublica(user, id) {
     title: c.title,
     description: c.description || '',
     cover_image: c.cover_image || '',
+    versao: versaoDaColecao(c),
     criador: { nome: criador?.nome || '', avatar: criador?.avatar || '' },
     ehDono,
     itens,
@@ -351,11 +363,11 @@ async function verPublica(user, id) {
  */
 async function cardDaColecao(id) {
   if (!idValido(id)) return null;
-  const c = await Colecao.findById(id).select('title description cover_image ownerId').lean();
+  const c = await Colecao.findById(id).select('title description cover_image ownerId updatedAt').lean();
   if (!c) return null;
   const dono = await User.findById(c.ownerId).select('nome isActive').lean();
   if (!dono || dono.isActive === false) return null;
-  return { _id: c._id, title: c.title, description: c.description, cover_image: c.cover_image, criador: dono.nome };
+  return { _id: c._id, title: c.title, description: c.description, cover_image: c.cover_image, criador: dono.nome, versao: versaoDaColecao(c) };
 }
 
 // ─── moderação (admin) ─────────────────────────────────────────────────────

@@ -26,6 +26,13 @@ describe('linkDaColecao', () => {
       expect(linkDaColecao(ID, { hostname, origin: `https://${hostname}` })).toBe(`https://www.lorflux.com/colecao/${ID}`);
     }
   });
+  it('com a versão da coleção o link leva ?v= (o cartão das redes é guardado por endereço; capa nova = link novo)', () => {
+    const loc = { hostname: 'lorflux.com', origin: 'https://lorflux.com' };
+    expect(linkDaColecao(ID, loc, '1766500000000')).toBe(`https://www.lorflux.com/colecao/${ID}?v=1766500000000`);
+    expect(linkDaColecao(ID, loc, '1766509999999')).not.toBe(linkDaColecao(ID, loc, '1766500000000'));
+    expect(linkDaColecao(ID, loc)).toBe(`https://www.lorflux.com/colecao/${ID}`);
+    expect(colecaoIdDaUrl(`/colecao/${ID}`)).toBe(ID); // o caminho segue o mesmo: ?v= não entra no pathname
+  });
   it('em desenvolvimento usa a origem de onde se está', () => {
     expect(linkDaColecao(ID, { hostname: 'localhost', origin: 'http://localhost:5173' })).toBe(`http://localhost:5173/colecao/${ID}`);
   });

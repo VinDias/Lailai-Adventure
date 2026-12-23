@@ -511,6 +511,27 @@ e Facebook (cache e recorte de cada rede); a abertura no app Android com o app
 instalado; se o nginx da VPS entrega `/colecao/:id` ao Node (roteiro em
 `docs/deploy-colecoes-2026-12-19/ROTEIRO.md` no repositório do Fellipe, fora do git).
 
+## 23/12/2026: capa nova da coleção, cartão do link continuava o antigo
+
+Relato do Vin (22/12 17:34): trocou a capa de uma coleção e o compartilhamento
+novo do link seguia mostrando a capa antiga, um dia depois e com a imagem velha
+apagada do Bunny. Primeira vez (nada no `git log` nem aqui). Causa: o servidor
+já devolvia a capa certa (og:image com nome único por upload, `no-cache`,
+Cloudflare DYNAMIC; conferido em produção em 23/12); o WhatsApp e o Facebook
+guardam o cartão POR ENDEREÇO e o link `/colecao/<id>` nunca mudava. Conserto:
+a coleção expõe `versao` (updatedAt em ms), o `og:url`/canonical e o link do
+botão Compartilhar levam `?v=<versao>`; o link antigo segue abrindo a coleção.
+
+| Regra | Teste | Defeito reintroduzido (falha) |
+|---|---|---|
+| og:url e canonical mudam depois de trocar a capa; link sem ?v ou com ?v velho abre com a capa nova | `tests/backend/colecaoMeta.test.js` "troca de capa muda o endereço do cartão" (+ 2 testes de og:url ajustados) | código da main: 3 de 3 falham (cópia no scratchpad, 23/12) |
+| troca de capa gera caminho novo e `versao` nova na tela pública | `tests/backend/colecoes.test.js` "trocar a capa nunca sobrescreve" | main: falha |
+| o botão Compartilhar copia o link com ?v=<versao> | `tests/frontend/colecaoTela.test.tsx`, `tests/frontend/colecaoLink.test.ts` | main: 2 de 2 falham |
+
+NÃO GARANTE: cartões de links JÁ compartilhados antes do conserto (o cache da
+rede é por endereço e só some quando a rede quiser; o Depurador de
+Compartilhamento do Facebook limpa o do Facebook). Vale para links copiados depois do deploy.
+
 ## 21/12/2026: link da coleção com o app Android já aberto (garantia do 806283)
 
 Relato do Vin (99, conversa 17925741, 21/12 17:54): com o app aberto em segundo
