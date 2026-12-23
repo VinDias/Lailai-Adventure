@@ -16,9 +16,12 @@ export function colecaoIdDaUrl(pathname: string): string | null {
 }
 
 /** O endereço para compartilhar. Fora do domínio da Lorflux (desenvolvimento) usa a origem de onde se está. */
-export function linkDaColecao(id: string, loc: { hostname: string; origin: string } = window.location): string {
+export function linkDaColecao(id: string, loc: { hostname: string; origin: string } = window.location, versao?: string): string {
   const noSite = /(^|\.)lorflux\.com$/i.test(loc.hostname);
-  return `${noSite ? SITE : loc.origin}${PREFIXO}${id}`;
+  // ?v=<versão da coleção>: o WhatsApp e o Facebook guardam o cartão por endereço;
+  // sem isto, trocar a capa não muda o cartão de um link já compartilhado.
+  const v = versao ? `?v=${encodeURIComponent(versao)}` : '';
+  return `${noSite ? SITE : loc.origin}${PREFIXO}${id}${v}`;
 }
 
 /**

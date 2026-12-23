@@ -201,6 +201,18 @@ describe('capa', () => {
     expect(apagados).toEqual([primeira, subidos[1].caminho]);
   });
 
+  it('trocar a capa nunca sobrescreve o arquivo (caminho novo) e a tela pública traz uma versao nova para o link', async () => {
+    const id = (await enviar('/api/colecoes', await png(), 'a.png', 'image/png')).body._id;
+    const antes = (await request(app).get(`/api/colecoes/${id}`)).body;
+    expect(antes.versao).toMatch(/^\d{13}$/);
+    await new Promise(r => setTimeout(r, 15));
+    await enviar(`/api/colecoes/${id}`, await png(300, 300), 'b.png', 'image/png', 'put', {});
+    expect(subidos[1].caminho).not.toBe(subidos[0].caminho);
+    const depois = (await request(app).get(`/api/colecoes/${id}`)).body;
+    expect(depois.cover_image).not.toBe(antes.cover_image);
+    expect(depois.versao).not.toBe(antes.versao);
+  });
+
   it('editar só o texto mantém a capa', async () => {
     const id = (await enviar('/api/colecoes', await png(), 'a.png', 'image/png')).body._id;
     const r = await request(app).put(`/api/colecoes/${id}`).set(dono()).send({ title: 'Novo título', description: 'Nova' });

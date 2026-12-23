@@ -19,6 +19,10 @@
  *  - limite próprio da rota (fora de /api): passou do teto por IP, a rota devolve
  *    o index.html puro com 200 e SEM consultar o banco; nunca 429 (o robô das
  *    redes não é barrado).
+ *  - TROCA DE CAPA (relato do Vin, 22/12/2026: o link compartilhado seguia com a capa
+ *    antiga): WhatsApp e Facebook guardam o cartão POR ENDEREÇO, então og:url e
+ *    canonical levam ?v=<updatedAt> que muda a cada alteração; o link antigo (sem
+ *    ?v, ou com ?v velho) segue abrindo a mesma coleção, com a capa nova;
  * NÃO GARANTE: o que cada rede faz com a imagem (cache, recorte): isso só se vê
  * com o link real no ar (docs/deploy-colecoes-2026-12-19/ROTEIRO.md).
  */
@@ -90,7 +94,7 @@ describe('tags da coleção', () => {
     expect(meta(h, 'og:image')).toBe('https://cdn.test/lorflux/colecoes/capa.jpg');
     expect(meta(h, 'og:image:width')).toBe('1200');
     expect(meta(h, 'og:image:height')).toBe('630');
-    expect(meta(h, 'og:url')).toBe(`https://www.lorflux.com/colecao/${c._id}`);
+    expect(meta(h, 'og:url')).toBe(`https://www.lorflux.com/colecao/${c._id}?v=${new Date(c.updatedAt).getTime()}`);
     expect(meta(h, 'og:description')).toBe('Minhas escolhas de domingo');
     expect(meta(h, 'og:type')).toBe('website');
     expect(meta(h, 'og:site_name')).toBe('Lorflux');
@@ -98,7 +102,7 @@ describe('tags da coleção', () => {
     expect(meta(h, 'twitter:title')).toBe('Para ler à noite');
     expect(meta(h, 'twitter:image')).toBe('https://cdn.test/lorflux/colecoes/capa.jpg');
     expect(h).toContain('<title>Para ler à noite | Lorflux</title>');
-    expect(h).toContain(`<link rel="canonical" href="https://www.lorflux.com/colecao/${c._id}" />`);
+    expect(h).toContain(`<link rel="canonical" href="https://www.lorflux.com/colecao/${c._id}?v=${new Date(c.updatedAt).getTime()}" />`);
   });
 
   it('troca só o <head>: título e descrição genéricos saem e o resto do HTML fica igual', async () => {
@@ -149,7 +153,7 @@ describe('tags da coleção', () => {
   it('o endereço do site vem de SITE_URL quando definido', async () => {
     process.env.SITE_URL = 'https://teste.lorflux.test/';
     const c = await colecao();
-    expect(meta((await request(app).get(`/colecao/${c._id}`)).text, 'og:url')).toBe(`https://teste.lorflux.test/colecao/${c._id}`);
+    expect(meta((await request(app).get(`/colecao/${c._id}`)).text, 'og:url')).toBe(`https://teste.lorflux.test/colecao/${c._id}?v=${new Date(c.updatedAt).getTime()}`);
   });
 });
 
@@ -282,5 +286,36 @@ describe('limite próprio da rota do card (por IP, fora de /api)', () => {
       const r = await request(app).get(`/colecao/${c._id}`);
       expect(meta(r.text, 'og:title')).toBe('Para ler à noite');
     }
+  });
+});
+
+describe('troca de capa muda o endereço do cartão', () => {
+  it('og:url e canonical trazem uma versão nova depois de trocar a capa; o link antigo continua valendo', async () => {
+    const c = await colecao();
+    const antes = (await request(app).get(`/colecao/${c._id}`)).text;
+    const vAntes = meta(antes, 'og:url');
+    expect(vAntes).toMatch(/\/colecao\/[0-9a-f]{24}\?v=\d+$/);
+
+    await new Promise(r => setTimeout(r, 15));
+    const doc = await Colecao.findById(c._id);
+    doc.cover_image = 'https://cdn.test/lorflux/colecoes/capa-nova.jpg';
+    await doc.save(); // o que o PUT /api/colecoes/:id faz
+
+    const depois = (await request(app).get(`/colecao/${c._id}`)).text;
+    expect(meta(depois, 'og:image')).toBe('https://cdn.test/lorflux/colecoes/capa-nova.jpg');
+    expect(meta(depois, 'og:url')).not.toBe(vAntes);
+    expect(depois).toContain(`<link rel="canonical" href="${meta(depois, 'og:url')}" />`);
+
+    // o endereço antigo (o já compartilhado) abre a coleção com a capa nova
+    const velho = await request(app).get(vAntes.replace('https://www.lorflux.com', ''));
+    expect(velho.status).toBe(200);
+    expect(meta(velho.text, 'og:image')).toBe('https://cdn.test/lorflux/colecoes/capa-nova.jpg');
+    const semV = await request(app).get(`/colecao/${c._id}`);
+    expect(meta(semV.text, 'og:image')).toBe('https://cdn.test/lorflux/colecoes/capa-nova.jpg');
+  });
+
+  it('a resposta do cartão não fica em cache (no-cache)', async () => {
+    const c = await colecao();
+    expect((await request(app).get(`/colecao/${c._id}`)).headers['cache-control']).toBe('no-cache');
   });
 });

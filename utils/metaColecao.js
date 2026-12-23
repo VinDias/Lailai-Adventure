@@ -68,7 +68,9 @@ function injetarMeta(html, colecao) {
   const titulo = resumir(colecao.title, 80);
   const descricao = resumir(colecao.description, 200)
     || (colecao.criador ? `Coleção de ${resumir(colecao.criador, 60)} no Lorflux.` : 'Coleção no Lorflux.');
-  const url = `${base}/colecao/${colecao._id}`;
+  // ?v=<versão>: endereço novo a cada alteração da coleção (ver versaoDaColecao).
+  // O link antigo, sem ?v, segue abrindo a mesma coleção.
+  const url = `${base}/colecao/${colecao._id}${colecao.versao ? `?v=${encodeURIComponent(colecao.versao)}` : ''}`;
   const temCapa = typeof colecao.cover_image === 'string' && /^https:\/\//i.test(colecao.cover_image);
   const imagem = temCapa ? colecao.cover_image : `${base}${IMAGEM_PADRAO}`;
   const e = escapar;

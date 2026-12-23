@@ -132,6 +132,26 @@ describe('quem só olha (visitante ou outro usuário)', () => {
   });
 });
 
+describe('link compartilhado com a versão', () => {
+  it('compartilhar copia o link com ?v=<versao> e o link muda quando a coleção muda', async () => {
+    const escrever = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: escrever }, configurable: true });
+    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+    vi.mocked(api.getColecao).mockResolvedValue(colecao({ versao: '1766500000000' }) as any);
+    const { unmount } = render(<ColecaoTela {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Compartilhar' }));
+    await waitFor(() => expect(escrever).toHaveBeenCalledTimes(1));
+    expect(escrever.mock.calls[0][0]).toMatch(new RegExp(`/colecao/${ID}\\?v=1766500000000$`));
+    unmount();
+
+    vi.mocked(api.getColecao).mockResolvedValue(colecao({ versao: '1766509999999' }) as any);
+    render(<ColecaoTela {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Compartilhar' }));
+    await waitFor(() => expect(escrever).toHaveBeenCalledTimes(2));
+    expect(escrever.mock.calls[1][0]).toMatch(/\?v=1766509999999$/);
+  });
+});
+
 describe('o dono', () => {
   beforeEach(() => {
     vi.mocked(api.getColecao).mockResolvedValue(colecao({ ehDono: true, itens: [itemLivre, itemPago, itemQuebrado] }) as any);
